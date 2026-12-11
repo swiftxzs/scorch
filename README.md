@@ -100,3 +100,7 @@ installer/        WiX installer source and build script
 
 - UI font: [Inter](https://rsms.me/inter/) by Rasmus Andersson, under the SIL Open Font License (`assets/OFL-Inter.txt`).
 - Built with [eframe/egui](https://github.com/emilk/egui) and [hidapi](https://github.com/ruabmbua/hidapi-rs).
+
+## License
+
+Scorch is released under the [MIT License](LICENSE). The bundled Inter font keeps its own SIL Open Font License.
