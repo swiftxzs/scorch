@@ -1,10 +1,10 @@
 # Scorch
 
-A small, fast settings app for the **IGNIX F7 Xtreme** wireless mouse, written in Rust with [egui](https://github.com/emilk/egui).
+A small, fast settings app for the **VortexSeries IGNIX Xtreme F7 Extreme** wireless mouse (by **VortexSeries**), written in Rust with [egui](https://github.com/emilk/egui).
 
 Scorch talks to the mouse directly over USB HID—changing DPI, polling rate, buttons, sensor, and power settings without the vendor's software. The protocol was worked out by reverse engineering the official app and verified against a real mouse.
 
-> **Unofficial.** Scorch is an independent project. It isn't made, endorsed, or supported by IGNIX or the mouse's manufacturer. It writes to your mouse's flash memory, so use it at your own risk.
+> **Unofficial.** Scorch is an independent project. It isn't made, endorsed, or supported by VortexSeries. It writes to your mouse's flash memory, so use it at your own risk.
 
 ## Features
 
@@ -24,7 +24,7 @@ Scorch talks to the mouse directly over USB HID—changing DPI, polling rate, bu
 
 ## Install
 
-Download `Scorch-1.0.0.msi` from [Releases](../../releases) and run it. It installs to `Program Files\Scorch` with Start menu and desktop shortcuts, and upgrades older versions in place.
+Download `Scorch-1.0.1.msi` from [Releases](../../releases) and run it. It installs to `Program Files\Scorch` with Start menu and desktop shortcuts, and upgrades older versions in place.
 
 Requires Windows 10 or 11. On Windows 11, the window uses the native Mica backdrop.
 

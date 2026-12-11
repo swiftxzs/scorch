@@ -804,11 +804,11 @@ pub fn key_value(ui: &mut Ui, key: &str, value: &str) {
     });
 }
 
-pub fn human_ms(ms: u32) -> String {
+pub fn human_ms(ms: u64) -> String {
     if ms < 1000 {
         format!("{ms} ms")
     } else {
-        format!("{:.2} s", ms as f32 / 1000.0)
+        format!("{:.2} s", ms as f64 / 1000.0)
     }
 }
 

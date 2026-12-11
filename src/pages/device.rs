@@ -126,7 +126,7 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
             Some(app.edit_stage),
             132.0,
         ) {
-            app.edit_stage = i;
+            app.select_edit_stage(i);
         }
         ui.add_space(6.0);
         ui.label(
@@ -138,7 +138,7 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
 }
 
 fn stage_editor(app: &mut IgnixApp, ui: &mut egui::Ui) {
-    let i = app.edit_stage.min(app.draft.stage_count - 1);
+    let i = app.edit_stage.min(app.draft.stage_count.saturating_sub(1));
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -214,6 +214,7 @@ fn stage_editor(app: &mut IgnixApp, ui: &mut egui::Ui) {
 
 /// Slider plus exact entry for one axis. Returns true when it changed.
 fn axis(ui: &mut egui::Ui, label: &str, value: &mut u32) -> bool {
+    let before = *value;
     ui.horizontal(|ui| {
         ui.add_sized(
             [28.0, 20.0],
@@ -238,9 +239,8 @@ fn axis(ui: &mut egui::Ui, label: &str, value: &mut u32) -> bool {
         if slider.changed() {
             *value = round_dpi(*value).unwrap_or(MAX_WRITE_DPI);
         }
-        slider.changed() || drag.changed()
-    })
-    .inner
+    });
+    *value != before
 }
 
 fn polling(app: &mut IgnixApp, ui: &mut egui::Ui) {

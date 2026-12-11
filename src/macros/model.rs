@@ -197,10 +197,10 @@ impl MacroDoc {
         self.header.code(self.repeat)
     }
 
-    pub fn total_ms(&self) -> u32 {
+    pub fn total_ms(&self) -> u64 {
         self.steps
             .iter()
-            .map(|s| if s.is_delay() { s.hold_ms } else { 0 })
+            .map(|s| if s.is_delay() { s.hold_ms as u64 } else { 0 })
             .sum()
     }
 }

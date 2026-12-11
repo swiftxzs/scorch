@@ -176,7 +176,7 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
             if let Some(clicked) =
                 theme::stage_strip(ui, &stages, app.device.dpi_index(), None, 134.0)
             {
-                app.edit_stage = clicked;
+                app.select_edit_stage(clicked);
                 app.select_page(Page::Dpi);
             }
         }

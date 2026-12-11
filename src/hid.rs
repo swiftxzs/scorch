@@ -108,9 +108,21 @@ pub struct DeviceSnapshot {
 }
 
 impl DeviceSnapshot {
-    pub fn mock_default() -> Self {
-        let mock = MockDevice::new();
-        Self::from_device(&Device::Mock(mock))
+    /// Placeholder shown briefly while the background thread opens the mouse.
+    pub fn connecting() -> Self {
+        Self {
+            name: crate::hid_real::MOUSE_NAME.to_owned(),
+            firmware: "—".to_owned(),
+            serial: "—".to_owned(),
+            connected: false,
+            is_real: true,
+            wireless: true,
+            loaded: false,
+            battery: 0,
+            battery_mv: 0,
+            config: MouseConfig::default(),
+            last_error: Some("Connecting…".to_owned()),
+        }
     }
 
     fn from_device(dev: &Device) -> Self {

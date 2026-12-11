@@ -62,10 +62,21 @@ fn storage(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     app.editor.rename_buf = mac.name.clone();
                 }
                 app.editor.dirty = false;
-                app.notify(
-                    ToastKind::Ok,
-                    format!("Reloaded {} macros", app.store.macros.len()),
-                );
+                if app.store.warnings.is_empty() {
+                    app.notify(
+                        ToastKind::Ok,
+                        format!("Reloaded {} macros", app.store.macros.len()),
+                    );
+                } else {
+                    app.notify(
+                        ToastKind::Err,
+                        format!(
+                            "Reloaded {} macros with {} warning(s)",
+                            app.store.macros.len(),
+                            app.store.warnings.len()
+                        ),
+                    );
+                }
             }
             if ui.add(theme::ghost_small("Export all")).clicked() {
                 app.export_all();
@@ -140,6 +151,7 @@ fn device_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
             }
         }
         ui.spacing_mut().item_spacing.y = 6.0;
+        theme::key_value(ui, "Manufacturer", crate::hid_real::MANUFACTURER);
         theme::key_value(ui, "Model", app.device.name());
         theme::key_value(ui, "Firmware", app.device.firmware());
         theme::key_value(ui, "Serial", app.device.serial());

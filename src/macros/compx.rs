@@ -51,7 +51,7 @@ pub fn write(mac: &MacroDoc) -> Vec<u8> {
         // QIcon slot: the original streams a real icon here. The replica
         // writes an empty field so the layout stays aligned.
         write_field(&mut out, &[]);
-        if !text.contains("ms") {
+        if !step.is_delay() {
             // Deliberately mirrors the original encoder: const char* is a
             // 32-bit length followed by the raw byte.
             write_field(&mut out, &[if step.flag { b'1' } else { b'0' }]);

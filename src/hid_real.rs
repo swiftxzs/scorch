@@ -51,7 +51,8 @@ const BATTERY_CURVE: [u16; 21] = [
     4020, 4040, 4060, 4080, 4110,
 ];
 
-pub const MOUSE_NAME: &str = "IGNIX F7 Xtreme";
+pub const MOUSE_NAME: &str = "VortexSeries IGNIX Xtreme F7 Extreme";
+pub const MANUFACTURER: &str = "VortexSeries";
 
 pub struct RealDevice {
     dev: HidDevice,
@@ -395,8 +396,12 @@ impl HidBackend for RealDevice {
             }
         }
         // Show what the mouse really holds, even after a partial failure.
-        self.reload()?;
-        result
+        let reload_res = self.reload();
+        match (result, reload_res) {
+            (Err(write_err), _) => Err(write_err),
+            (Ok(()), Err(reload_err)) => Err(reload_err),
+            (Ok(()), Ok(())) => Ok(()),
+        }
     }
 }
 

@@ -250,64 +250,69 @@ fn step_list(app: &mut IgnixApp, ui: &mut egui::Ui) {
 
         let list_h = (ui.available_height() - 28.0).max(80.0);
         let selected_step = app.editor.selected_step;
-        ScrollArea::vertical()
-            .id_salt("step_list")
-            .max_height(list_h)
-            .auto_shrink([false, false])
-            .show_rows(ui, 51.0, step_count, |ui, row_range| {
-                if step_count == 0 {
+        if step_count == 0 {
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), list_h),
+                Layout::top_down(Align::Center),
+                |ui| {
                     ui.add_space(40.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new("No steps yet")
-                                .size(theme::T_BODY)
-                                .color(theme::MUTED),
-                        );
-                        ui.label(
-                            RichText::new("Add a delay or a key press to build the sequence.")
-                                .size(theme::T_XS)
-                                .color(theme::FAINT),
-                        );
-                    });
-                    return;
-                }
-                if let Some(mac) = app.store.macros.get(macro_index) {
-                    for index in row_range {
-                        let Some(step) = mac.steps.get(index) else {
-                            continue;
-                        };
-                        let is_selected = selected_step == Some(index);
-                        let action = step.action();
-                        let detail = step.detail();
-                        let time = step.time_label();
-                        if theme::step_row(
-                            ui,
-                            index,
-                            step.is_delay(),
-                            &action,
-                            &detail,
-                            &time,
-                            is_selected,
-                        )
-                        .clicked()
-                        {
-                            select_step = Some(index);
+                    ui.label(
+                        RichText::new("No steps yet")
+                            .size(theme::T_BODY)
+                            .color(theme::MUTED),
+                    );
+                    ui.label(
+                        RichText::new("Add a delay or a key press to build the sequence.")
+                            .size(theme::T_XS)
+                            .color(theme::FAINT),
+                    );
+                },
+            );
+        } else {
+            ScrollArea::vertical()
+                .id_salt("step_list")
+                .max_height(list_h)
+                .auto_shrink([false, false])
+                .show_rows(ui, 48.0, step_count, |ui, row_range| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    if let Some(mac) = app.store.macros.get(macro_index) {
+                        for index in row_range {
+                            let Some(step) = mac.steps.get(index) else {
+                                continue;
+                            };
+                            let is_selected = selected_step == Some(index);
+                            let action = step.action();
+                            let detail = step.detail();
+                            let time = step.time_label();
+                            if theme::step_row(
+                                ui,
+                                index,
+                                step.is_delay(),
+                                &action,
+                                &detail,
+                                &time,
+                                is_selected,
+                            )
+                            .clicked()
+                            {
+                                select_step = Some(index);
+                            }
                         }
-                        ui.add_space(3.0);
                     }
-                }
-            });
+                });
+        }
 
         ui.add_space(4.0);
         theme::hairline(ui);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if let Some(mac) = app.store.macros.get(macro_index) {
+                let total_all: u64 = mac.steps.iter().map(|s| s.hold_ms as u64).sum();
                 ui.label(
                     RichText::new(format!(
                         "{} delays · {} total",
                         theme::human_ms(mac.total_ms()),
-                        theme::human_ms(mac.steps.iter().map(|s| s.hold_ms).sum())
+                        theme::human_ms(total_all)
                     ))
                     .size(theme::T_XS)
                     .color(theme::MUTED),

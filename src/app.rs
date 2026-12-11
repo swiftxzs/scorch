@@ -155,7 +155,7 @@ impl IgnixApp {
         let glass = crate::backdrop::apply(cc);
         let store = MacroStore::load_or_seed();
         let settings = load_settings(&store.dir);
-        let device = DeviceSnapshot::mock_default();
+        let device = DeviceSnapshot::connecting();
         let worker = DeviceWorker::spawn(cc.egui_ctx.clone());
         let editor = EditorState {
             selected_macro: 0,
@@ -450,7 +450,15 @@ impl IgnixApp {
     /// Discard unapplied edits.
     pub(crate) fn revert_device(&mut self) {
         self.draft = self.device.config().clone();
-        self.edit_stage = self.edit_stage.min(self.draft.stage_count.max(1) - 1);
+        self.select_edit_stage(self.edit_stage);
+    }
+
+    /// Select a DPI stage to edit and sync `linked_dpi` to that stage's X/Y values.
+    pub(crate) fn select_edit_stage(&mut self, index: usize) {
+        let i = index.min(self.draft.stage_count.saturating_sub(1));
+        self.edit_stage = i;
+        let s = self.draft.stages[i];
+        self.linked_dpi = s.x == s.y;
     }
 
     /// True when the draft differs from what the mouse holds.
@@ -635,8 +643,9 @@ impl IgnixApp {
             match event {
                 WorkerEvent::Initial { state } => {
                     self.draft = state.config.clone();
-                    self.edit_stage = state.dpi_index().min(self.draft.stage_count.max(1) - 1);
+                    let stage = state.dpi_index();
                     self.device = state;
+                    self.select_edit_stage(stage);
                 }
                 WorkerEvent::Snapshot {
                     state,
@@ -739,13 +748,15 @@ impl IgnixApp {
             ui.add_space(6.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.horizontal(|ui| {
-                    ui.label(
+                ui.add(
+                    egui::Label::new(
                         RichText::new(self.device.name())
                             .size(theme::T_SM)
                             .color(theme::TEXT),
-                    );
-                });
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(self.device.name());
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     theme::dot(ui, if connected { theme::GREEN } else { theme::RED }, 6.0);
@@ -930,9 +941,12 @@ impl eframe::App for IgnixApp {
         self.fit_window(&ctx);
         self.drain_worker();
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
-            if self.page == Page::Macros {
+            if self.page == Page::Macros && !self.store.macros.is_empty() {
                 self.save_current(true);
-            } else if self.device_modified() && self.device.connected() {
+            } else if matches!(self.page, Page::Dpi | Page::Buttons | Page::Advanced)
+                && self.device_modified()
+                && self.device.connected()
+            {
                 self.apply_device();
             }
         }
