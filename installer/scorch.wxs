@@ -1,0 +1,53 @@
+<!-- Scorch installer. Build with installer/build.ps1. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Scorch"
+           Manufacturer="Scorch"
+           Version="$(var.Version)"
+           UpgradeCode="7C3B2E5A-4D19-4F6E-9A21-5B8E0C6D3F14"
+           Scope="perMachine"
+           Compressed="yes">
+    <SummaryInformation Description="Scorch, control app for the IGNIX F7 Xtreme mouse" />
+
+    <!-- Installing a newer version replaces the old one. -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Scorch is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="ScorchIcon" SourceFile="$(var.Root)\assets\scorch.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ScorchIcon" />
+    <Property Id="ARPCOMMENTS" Value="Control app for the IGNIX F7 Xtreme mouse" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Scorch">
+        <Component Id="MainExe" Bitness="always64">
+          <File Id="ScorchExe" Source="$(var.Root)\target\release\scorch.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="FontLicense" Bitness="always64">
+          <File Source="$(var.Root)\assets\OFL-Inter.txt" Name="Inter font license.txt" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="3E8F1A62-0B7D-4C55-8E94-2D6A7B1C9F03">
+        <Shortcut Id="StartMenuScorch" Name="Scorch" Description="Control app for the IGNIX F7 Xtreme"
+                  Target="[INSTALLFOLDER]scorch.exe" WorkingDirectory="INSTALLFOLDER" Icon="ScorchIcon" />
+        <RegistryValue Root="HKLM" Key="Software\Scorch" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="A1D45C7E-6F28-4B93-B0E1-8C2F5D7A6E49">
+        <Shortcut Id="DesktopScorch" Name="Scorch" Description="Control app for the IGNIX F7 Xtreme"
+                  Target="[INSTALLFOLDER]scorch.exe" WorkingDirectory="INSTALLFOLDER" Icon="ScorchIcon" />
+        <RegistryValue Root="HKLM" Key="Software\Scorch" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Scorch">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="FontLicense" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Package>
+</Wix>

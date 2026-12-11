@@ -1,0 +1,26 @@
+[package]
+name = "scorch"
+version = "0.3.2"
+edition = "2024"
+
+[dependencies]
+# OpenGL renderer instead of wgpu: much smaller memory and binary.
+# No accesskit, system fonts or Linux backends.
+eframe = { version = "0.38.0", default-features = false, features = [
+    "glow",
+    "default_fonts",
+    "clipboard",
+] }
+egui = { version = "0.38.0", default-features = false, features = ["default_fonts"] }
+hidapi = "2.6.7"
+raw-window-handle = "0.6.2"
+rfd = "0.18.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

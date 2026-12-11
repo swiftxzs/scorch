@@ -1,0 +1,6 @@
+/target
+/dist
+
+# Local notes and build logs
+check.log
+opencode-session.md
