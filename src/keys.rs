@@ -30,6 +30,7 @@ impl KeyGroup {
 #[derive(Clone, Copy)]
 pub struct KeyDef {
     pub name: &'static str,
+    #[allow(dead_code)]
     pub code: u16,
     pub group: KeyGroup,
 }
@@ -150,14 +151,6 @@ pub const KEYS: &[KeyDef] = &[
     k(".", 0x37, KeyGroup::Symbol),
     k("/", 0x38, KeyGroup::Symbol),
 ];
-
-pub fn find(name: &str) -> Option<&'static KeyDef> {
-    KEYS.iter().find(|key| key.name.eq_ignore_ascii_case(name))
-}
-
-pub fn code_for(name: &str) -> Option<u16> {
-    find(name).map(|key| key.code)
-}
 
 pub fn default_name() -> &'static str {
     "A"

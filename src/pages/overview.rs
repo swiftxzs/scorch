@@ -1,11 +1,11 @@
 use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::app::{IgnixApp, Page};
-use crate::hid::HidBackend;
+use crate::mouse::{LOD_OPTIONS, SENSOR_MODES, SLEEP_TIMES};
 use crate::theme;
 
 pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
-    theme::page_header(ui, "Overview", "Your mouse at a glance", |_| {});
+    theme::page_header(ui, "Overview", |_| {});
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -13,7 +13,7 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
             hero(app, ui);
             ui.add_space(12.0);
             let total = ui.available_width();
-            let left = ((total - 12.0) * 0.58).max(320.0);
+            let left = ((total - 12.0) * 0.62).max(340.0);
             let right = (total - left - 12.0).max(240.0);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -23,14 +23,14 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 ui.add_space(12.0 - ui.spacing().item_spacing.x);
                 ui.vertical(|ui| {
                     ui.set_width(right);
-                    activity(app, ui);
+                    summary(app, ui);
                 });
             });
             ui.add_space(18.0);
         });
 }
 
-/// Mouse picture, connection, and the three figures that matter.
+/// Mouse picture, connection, and the three primary figures.
 fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
     let connected = app.device.connected();
     let real = app.device.is_real();
@@ -39,14 +39,13 @@ fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            theme::mouse_photo(ui, 250.0, !connected);
-            ui.add_space(36.0);
+            theme::mouse_photo(ui, 210.0, !connected);
+            ui.add_space(32.0);
             ui.vertical(|ui| {
-                ui.add_space(10.0);
-                // Connection line.
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    theme::dot(ui, if connected { theme::ACCENT } else { theme::RED }, 7.0);
+                    theme::dot(ui, if connected { theme::GREEN } else { theme::RED }, 7.0);
                     let state = match (real, connected) {
                         (true, true) => format!("Connected · {}", app.device.backend_label()),
                         (true, false) => "Offline".to_owned(),
@@ -54,19 +53,19 @@ fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     };
                     ui.label(
                         RichText::new(state.to_uppercase())
-                            .font(theme::mono(10.5))
+                            .size(theme::T_XS)
                             .color(if connected {
-                                theme::ACCENT
+                                theme::GREEN
                             } else {
                                 theme::MUTED
                             })
                             .extra_letter_spacing(0.8),
                     );
                 });
-                ui.add_space(2.0);
+                ui.add_space(4.0);
                 ui.label(
                     RichText::new(app.device.name())
-                        .size(26.0)
+                        .size(theme::T_HEAD)
                         .color(theme::TEXT)
                         .strong(),
                 );
@@ -74,7 +73,7 @@ fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     (true, true) => format!(
                         "Firmware {}  ·  {:.2} V",
                         app.device.firmware(),
-                        app.device.real().map_or(0, |r| r.battery_mv()) as f32 / 1000.0
+                        app.device.battery_mv() as f32 / 1000.0
                     ),
                     (true, false) => app
                         .device
@@ -82,15 +81,12 @@ fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
                         .unwrap_or("The mouse is asleep or out of range. Move it to wake it.")
                         .to_owned(),
                     (false, _) => {
-                        "No receiver found. Plug it in and Scorch connects on its own.".to_owned()
+                        "No receiver found. Plug it in and Scorch connects automatically."
+                            .to_owned()
                     }
                 };
-                ui.label(
-                    RichText::new(detail)
-                        .font(theme::mono(11.0))
-                        .color(theme::MUTED),
-                );
-                ui.add_space(22.0);
+                ui.label(RichText::new(detail).size(theme::T_SM).color(theme::MUTED));
+                ui.add_space(20.0);
 
                 // DPI · Polling · Battery.
                 let (dpi, _) = app.device.dpi();
@@ -143,21 +139,10 @@ fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
                             "",
                         );
                         if let Some(b) = battery {
+                            ui.add_space(4.0);
                             theme::battery_bar(ui, b, 110.0);
                         }
                     });
-                });
-                ui.add_space(22.0);
-                ui.horizontal(|ui| {
-                    if ui.add(theme::primary("Adjust DPI")).clicked() {
-                        app.select_page(Page::Dpi);
-                    }
-                    if ui.add(theme::ghost("Buttons")).clicked() {
-                        app.select_page(Page::Buttons);
-                    }
-                    if ui.add(theme::ghost("Macros")).clicked() {
-                        app.select_page(Page::Macros);
-                    }
                 });
             });
         });
@@ -175,12 +160,12 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 }
             });
         });
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         let levels = app.device.dpi_levels();
         if !app.device.loaded() || levels.is_empty() {
             ui.label(
                 RichText::new("Wake the mouse to read its DPI stages.")
-                    .size(12.0)
+                    .size(theme::T_SM)
                     .color(theme::MUTED),
             );
         } else {
@@ -188,36 +173,48 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 .iter()
                 .map(|s| (s.x, s.color))
                 .collect();
-            theme::stage_strip(ui, &stages, app.device.dpi_index(), None, 124.0);
+            if let Some(clicked) =
+                theme::stage_strip(ui, &stages, app.device.dpi_index(), None, 134.0)
+            {
+                app.edit_stage = clicked;
+                app.select_page(Page::Dpi);
+            }
         }
     });
 }
 
-fn activity(app: &IgnixApp, ui: &mut egui::Ui) {
+fn summary(app: &IgnixApp, ui: &mut egui::Ui) {
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.set_min_height(160.0);
-        theme::section(ui, "Activity");
-        ui.add_space(8.0);
-        if app.log.is_empty() {
-            ui.label(RichText::new("Nothing yet.").size(12.0).color(theme::MUTED));
+        theme::section(ui, "Configuration");
+        ui.add_space(10.0);
+        if !app.device.loaded() {
+            ui.label(
+                RichText::new("Waiting for mouse settings.")
+                    .size(theme::T_SM)
+                    .color(theme::MUTED),
+            );
             return;
         }
-        ui.spacing_mut().item_spacing.y = 6.0;
-        for entry in app.log.iter().rev().take(6) {
-            ui.horizontal(|ui| {
-                theme::dot(ui, entry.kind.color(), 5.0);
-                ui.label(
-                    RichText::new(&entry.time)
-                        .font(theme::mono(10.5))
-                        .color(theme::FAINT),
-                );
-                ui.add(
-                    egui::Label::new(RichText::new(&entry.text).size(12.0).color(theme::MID))
-                        .truncate(),
-                )
-                .on_hover_text(&entry.text);
-            });
-        }
+        let cfg = app.device.config();
+        let mode = SENSOR_MODES
+            .iter()
+            .find(|(_, v)| *v == cfg.sensor_mode)
+            .map_or("Custom", |(l, _)| *l);
+        let lod = LOD_OPTIONS
+            .iter()
+            .find(|(_, v)| *v == cfg.lod)
+            .map_or("Custom", |(l, _)| *l);
+        let sleep = SLEEP_TIMES
+            .iter()
+            .find(|(_, v)| *v == cfg.sleep_time)
+            .map_or("Custom", |(l, _)| *l);
+        ui.spacing_mut().item_spacing.y = 7.0;
+        theme::key_value(ui, "Sensor mode", mode);
+        theme::key_value(ui, "Lift-off distance", lod);
+        theme::key_value(ui, "Motion sync", if cfg.motion_sync { "On" } else { "Off" });
+        theme::key_value(ui, "20K FPS scan", if cfg.fps_20k { "On" } else { "Off" });
+        theme::key_value(ui, "Sleep timer", sleep);
+        theme::key_value(ui, "Long range", if cfg.long_range { "On" } else { "Off" });
     });
 }

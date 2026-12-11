@@ -3,14 +3,31 @@
 use eframe::egui::{self, Align2, Color32, RichText, Sense, Stroke, pos2, vec2};
 
 use crate::app::IgnixApp;
-use crate::mouse::{BUTTON_FUNCTIONS, BUTTON_NAMES, BUTTONS, LEFT_CLICK, MAX_KEY_RESPONSE_MS};
+use crate::mouse::{BUTTON_FUNCTIONS, BUTTON_NAMES, BUTTONS, LEFT_CLICK};
 use crate::pages::device::{header_actions, waiting_for_mouse};
 use crate::theme;
 
+const KEY_RESPONSE_OPTIONS: [(&str, u8); 16] = [
+    ("0 ms", 0),
+    ("1 ms", 1),
+    ("2 ms", 2),
+    ("3 ms", 3),
+    ("4 ms", 4),
+    ("5 ms", 5),
+    ("6 ms", 6),
+    ("7 ms", 7),
+    ("8 ms", 8),
+    ("9 ms", 9),
+    ("10 ms", 10),
+    ("11 ms", 11),
+    ("12 ms", 12),
+    ("13 ms", 13),
+    ("14 ms", 14),
+    ("15 ms", 15),
+];
+
 pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
-    theme::page_header(ui, "Buttons", "Choose what each button does", |ui| {
-        header_actions(app, ui)
-    });
+    theme::page_header(ui, "Buttons", |ui| header_actions(app, ui));
     if waiting_for_mouse(app, ui) {
         return;
     }
@@ -53,13 +70,17 @@ fn assignments(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 number(ui, i + 1);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(BUTTON_NAMES[i]).size(13.0).color(theme::TEXT));
+                    ui.label(
+                        RichText::new(BUTTON_NAMES[i])
+                            .size(theme::T_BODY)
+                            .color(theme::TEXT),
+                    );
                     let note = if current == default {
                         "Default".to_owned()
                     } else {
                         format!("Default: {}", default.label())
                     };
-                    ui.label(RichText::new(note).size(11.0).color(theme::MUTED));
+                    ui.label(RichText::new(note).size(theme::T_XS).color(theme::MUTED));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if current != default && ui.add(theme::ghost_small("Reset")).clicked() {
@@ -81,11 +102,9 @@ fn assignments(app: &mut IgnixApp, ui: &mut egui::Ui) {
         }
         if !app.draft.buttons.contains(&LEFT_CLICK) {
             ui.label(
-                RichText::new(
-                    "One button must stay Left click, otherwise you couldn't click anything.",
-                )
-                .size(11.5)
-                .color(theme::RED),
+                RichText::new("One button must stay Left click.")
+                    .size(theme::T_SM)
+                    .color(theme::RED),
             );
         }
     });
@@ -96,24 +115,26 @@ fn response_time(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.set_width(ui.available_width());
         theme::section(ui, "Key response");
         ui.add_space(8.0);
-        let options: Vec<(String, u8)> = (0..=MAX_KEY_RESPONSE_MS)
-            .map(|ms| (format!("{ms} ms"), ms))
-            .collect();
-        let options: Vec<(&str, u8)> = options.iter().map(|(l, v)| (l.as_str(), *v)).collect();
         theme::setting_row(
             ui,
             "Key response time",
             "Debounce delay before a click registers.",
             |ui| {
-                theme::choice(ui, "key_response", &mut app.draft.key_response_ms, &options, 80.0);
+                theme::choice(
+                    ui,
+                    "key_response",
+                    &mut app.draft.key_response_ms,
+                    &KEY_RESPONSE_OPTIONS,
+                    80.0,
+                );
             },
         );
         if app.draft.key_response_ms < 3 {
             ui.label(
                 RichText::new(
-                    "Very short delays can cause double clicks. If that happens, raise this until it stops.",
+                    "Very short delays can cause double clicks. Raise this if that happens.",
                 )
-                .size(11.0)
+                .size(theme::T_XS)
                 .color(theme::AMBER),
             );
         }
@@ -128,7 +149,7 @@ fn number(ui: &mut egui::Ui, n: usize) {
         rect.center(),
         Align2::CENTER_CENTER,
         n.to_string(),
-        theme::mono(11.5),
+        theme::mono(theme::T_SM),
         theme::TEXT,
     );
 }
@@ -142,7 +163,7 @@ fn mouse_diagram(ui: &mut egui::Ui) {
         // Room on the left for the side-button markers.
         ui.add_space(((width - photo_w) / 2.0 + 14.0).max(30.0));
         let photo = theme::mouse_photo(ui, height, false);
-        // Marker spots as fractions of the photo (measured on the original).
+        // Marker spots as fractions of the photo.
         let at = |fx: f32, fy: f32| {
             pos2(
                 photo.left() + fx * photo.width(),
@@ -163,7 +184,7 @@ fn mouse_diagram(ui: &mut egui::Ui) {
                 label_at,
                 Align2::CENTER_CENTER,
                 n.to_string(),
-                theme::mono(11.5),
+                theme::mono(theme::T_SM),
                 theme::ON_ACCENT,
             );
         };

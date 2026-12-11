@@ -13,7 +13,9 @@
 //! The original exports this through a `*.ini` file-name filter even though
 //! there is no INI structure inside it. We keep the same extension.
 
-use super::model::{HeaderMode, MacroDoc, Step, StepKind};
+use super::model::{HeaderMode, MacroDoc, Step, StepKind, sanitize_key};
+
+const MAX_STEPS: usize = 10_000;
 
 pub fn render(mac: &MacroDoc) -> String {
     let mut out = String::new();
@@ -26,46 +28,48 @@ pub fn render(mac: &MacroDoc) -> String {
 }
 
 pub fn parse(name: &str, text: &str) -> Result<MacroDoc, String> {
-    let lines: Vec<&str> = text.lines().map(|line| line.trim()).collect();
-    let mut index = 0usize;
+    let mut lines = text.lines().map(str::trim).peekable();
     let mut header_code = 0xFFu8;
 
-    if index < lines.len() {
-        if lines[index].is_empty() {
+    if let Some(&first) = lines.peek() {
+        if first.is_empty() {
             // SaveListDataB writes an empty header when the header string is
             // empty; treat it as the default type rather than a step.
-            index += 1;
-        } else if let Ok(value) = lines[index].parse::<u16>()
+            lines.next();
+        } else if let Ok(value) = first.parse::<u16>()
             && value <= u8::MAX as u16
         {
             header_code = value as u8;
-            index += 1;
+            lines.next();
         }
     }
 
     let mut steps = Vec::new();
-    for line in &lines[index..] {
+    for line in lines {
         if line.is_empty() {
             continue;
+        }
+        if steps.len() >= MAX_STEPS {
+            return Err(format!("macro exceeds {MAX_STEPS} steps; refusing"));
         }
         if let Some(ms) = delay_line(line) {
             steps.push(Step::delay(ms));
             continue;
         }
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let key = fields.first().copied().unwrap_or_default();
+        let mut fields = line.split_whitespace();
+        let key = sanitize_key(fields.next().unwrap_or_default());
         if key.is_empty() {
             continue;
         }
         let hold = fields
-            .get(1)
+            .next()
             .and_then(|raw| raw.parse::<u32>().ok())
             .unwrap_or(40)
             .clamp(1, 600_000);
-        let flag = fields.get(2).map(|raw| *raw == "1").unwrap_or(false);
+        let flag = fields.next().is_some_and(|raw| raw == "1");
         steps.push(Step {
             kind: StepKind::Key,
-            key: key.to_owned(),
+            key,
             hold_ms: hold,
             flag,
         });

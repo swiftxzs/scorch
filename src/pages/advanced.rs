@@ -1,4 +1,4 @@
-//! Power and tracking options that don't belong to a DPI stage.
+//! Power, wireless range and tracking angle.
 
 use eframe::egui::{self, Align2, CornerRadius, RichText, Sense, Stroke, pos2, vec2};
 
@@ -8,12 +8,7 @@ use crate::pages::device::{header_actions, waiting_for_mouse};
 use crate::theme;
 
 pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
-    theme::page_header(
-        ui,
-        "Power & Advanced",
-        "Sleep, wireless range, sensor frame rate and tracking angle",
-        |ui| header_actions(app, ui),
-    );
+    theme::page_header(ui, "Power & Advanced", |ui| header_actions(app, ui));
     if waiting_for_mouse(app, ui) {
         return;
     }
@@ -43,20 +38,6 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 );
             });
             ui.add_space(12.0);
-            theme::card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                theme::section(ui, "Sensor");
-                ui.add_space(8.0);
-                theme::setting_row(
-                    ui,
-                    "20K FPS scanning",
-                    "Sensor reads 20,000 frames per second. Smoother at speed, shorter battery life.",
-                    |ui| {
-                        theme::toggle(ui, &mut app.draft.fps_20k);
-                    },
-                );
-            });
-            ui.add_space(12.0);
             angle(app, ui);
             ui.add_space(18.0);
         });
@@ -66,7 +47,7 @@ fn angle(app: &mut IgnixApp, ui: &mut egui::Ui) {
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            theme::section(ui, "Mouse angle");
+            theme::section(ui, "Sensor angle");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if app.draft.angle != 0 && ui.add(theme::ghost_small("Reset to 0°")).clicked() {
                     app.draft.angle = 0;
@@ -75,9 +56,9 @@ fn angle(app: &mut IgnixApp, ui: &mut egui::Ui) {
         });
         ui.label(
             RichText::new(
-                "If you hold the mouse at a tilt, set the same angle here so a sideways swipe still moves the cursor straight across.",
+                "Compensates for holding the mouse at a tilt so sideways swipes move horizontally.",
             )
-            .size(11.0)
+            .size(theme::T_SM)
             .color(theme::MUTED),
         );
         ui.add_space(8.0);
@@ -92,7 +73,7 @@ fn angle(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     } else {
                         format!("{:+}°", app.draft.angle)
                     },
-                    34.0,
+                    theme::T_HERO,
                 ));
                 ui.spacing_mut().slider_width = (ui.available_width() - 20.0).clamp(160.0, 420.0);
                 ui.add(
@@ -101,9 +82,9 @@ fn angle(app: &mut IgnixApp, ui: &mut egui::Ui) {
                         .step_by(1.0),
                 );
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("−30°").font(theme::mono(10.5)).color(theme::FAINT));
+                    ui.label(RichText::new("−30°").size(theme::T_XS).color(theme::FAINT));
                     ui.add_space(ui.spacing().slider_width - 60.0);
-                    ui.label(RichText::new("+30°").font(theme::mono(10.5)).color(theme::FAINT));
+                    ui.label(RichText::new("+30°").size(theme::T_XS).color(theme::FAINT));
                 });
             });
         });
@@ -119,15 +100,12 @@ fn preview(ui: &mut egui::Ui, deg: i8) {
     p.line_segment([pos2(rect.left(), c.y), pos2(rect.right(), c.y)], guide);
     p.line_segment([pos2(c.x, rect.top()), pos2(c.x, rect.bottom())], guide);
 
-    // Rounded mouse outline as a polygon so it can rotate.
-    let a = (deg as f32).to_radians();
-    let rot =
-        |v: egui::Vec2| c + vec2(v.x * a.cos() - v.y * a.sin(), v.x * a.sin() + v.y * a.cos());
+    let (sin_a, cos_a) = (deg as f32).to_radians().sin_cos();
+    let rot = |v: egui::Vec2| c + vec2(v.x * cos_a - v.y * sin_a, v.x * sin_a + v.y * cos_a);
     let (w, h) = (26.0, 46.0);
-    let mut pts = Vec::new();
+    let mut pts = Vec::with_capacity(48);
     for i in 0..48 {
         let t = i as f32 / 48.0 * std::f32::consts::TAU;
-        // Superellipse: flat sides, round ends.
         let (s, co) = t.sin_cos();
         let x = w * co.signum() * co.abs().powf(0.6);
         let y = h * s.signum() * s.abs().powf(0.8);
@@ -150,7 +128,7 @@ fn preview(ui: &mut egui::Ui, deg: i8) {
         rect.right_top() + vec2(-4.0, 10.0),
         Align2::RIGHT_CENTER,
         format!("{deg}°"),
-        theme::mono(11.0),
+        theme::mono(theme::T_XS),
         theme::MUTED,
     );
 }

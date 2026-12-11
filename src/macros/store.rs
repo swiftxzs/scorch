@@ -40,7 +40,8 @@ impl MacroStore {
             return store;
         }
         store.reload();
-        if store.macros.is_empty() {
+        let catalog_exists = store.dir.join("catalog.json").exists();
+        if store.macros.is_empty() && store.warnings.is_empty() && !catalog_exists {
             store.macros = demo_macros();
             if let Err(err) = store.save_all() {
                 store.warnings.push(format!("could not seed macros: {err}"));
@@ -111,12 +112,12 @@ impl MacroStore {
         if new_name.chars().count() > 64 {
             return Err("macro name is limited to 64 characters".to_owned());
         }
-        if self
-            .macros
-            .iter()
-            .enumerate()
-            .any(|(i, m)| i != index && m.name.eq_ignore_ascii_case(new_name))
-        {
+        let new_slug = slug(new_name);
+        if self.macros.iter().enumerate().any(|(i, m)| {
+            i != index
+                && (m.name.eq_ignore_ascii_case(new_name)
+                    || slug(&m.name).eq_ignore_ascii_case(&new_slug))
+        }) {
             return Err(format!("a macro named {new_name:?} already exists"));
         }
         let old_path = self
@@ -131,7 +132,7 @@ impl MacroStore {
             .ok_or_else(|| "macro index out of range".to_owned())?;
         mac.name = new_name.to_owned();
         let rendered = ini::render(mac);
-        std::fs::write(&new_path, rendered).map_err(|e| e.to_string())?;
+        atomic_write(&new_path, rendered.as_bytes())?;
         if old_path != new_path {
             let _ = std::fs::remove_file(old_path);
         }
@@ -159,20 +160,19 @@ impl MacroStore {
     pub fn unique_name(&self, base: &str) -> String {
         let base = base.trim();
         let base = if base.is_empty() { "New Macro" } else { base };
-        if !self
-            .macros
-            .iter()
-            .any(|m| m.name.eq_ignore_ascii_case(base))
-        {
+        let conflicts = |candidate: &str| {
+            let cand_slug = slug(candidate);
+            self.macros.iter().any(|m| {
+                m.name.eq_ignore_ascii_case(candidate)
+                    || slug(&m.name).eq_ignore_ascii_case(&cand_slug)
+            })
+        };
+        if !conflicts(base) {
             return base.to_owned();
         }
         for n in 2..200 {
             let candidate = format!("{base} {n}");
-            if !self
-                .macros
-                .iter()
-                .any(|m| m.name.eq_ignore_ascii_case(&candidate))
-            {
+            if !conflicts(&candidate) {
                 return candidate;
             }
         }
@@ -195,7 +195,7 @@ impl MacroStore {
     fn write_macro_file(&self, mac: &MacroDoc) -> Result<(), String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let path = self.file_for(&mac.name);
-        std::fs::write(&path, ini::render(mac)).map_err(|e| e.to_string())
+        atomic_write(&path, ini::render(mac).as_bytes())
     }
 
     fn write_catalog(&self) -> Result<(), String> {
@@ -203,8 +203,23 @@ impl MacroStore {
             macros: self.macros.iter().map(|m| m.name.clone()).collect(),
         };
         let json = serde_json::to_string_pretty(&catalog).map_err(|e| e.to_string())?;
-        std::fs::write(self.dir.join("catalog.json"), json).map_err(|e| e.to_string())
+        atomic_write(&self.dir.join("catalog.json"), json.as_bytes())
     }
+}
+
+/// Write to a temporary sibling file and atomically replace `path`.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut tmp_name = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    tmp_name.push(".tmp");
+    let tmp = path.with_file_name(tmp_name);
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 pub fn data_dir() -> PathBuf {
@@ -236,9 +251,10 @@ pub fn slug(name: &str) -> String {
         "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
         "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
+    let stem = out.split('.').next().unwrap_or(out);
     if out.is_empty() {
         "macro".to_owned()
-    } else if reserved.iter().any(|r| r.eq_ignore_ascii_case(out)) {
+    } else if reserved.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
         format!("_{out}")
     } else {
         out.to_owned()
@@ -329,6 +345,7 @@ mod tests {
         assert_eq!(slug("FPS Burst"), "FPS Burst");
         assert_eq!(slug("a/b:c"), "a_b_c");
         assert_eq!(slug("CON"), "_CON");
+        assert_eq!(slug("CON.test"), "_CON.test");
         assert_eq!(slug(".."), "macro");
     }
 
@@ -336,10 +353,11 @@ mod tests {
     fn unique_names() {
         let store = MacroStore {
             dir: PathBuf::new(),
-            macros: vec![MacroDoc::new("Alpha")],
+            macros: vec![MacroDoc::new("Alpha"), MacroDoc::new("a/b")],
             warnings: vec![],
         };
         assert_eq!(store.unique_name("Beta"), "Beta");
         assert_eq!(store.unique_name("Alpha"), "Alpha 2");
+        assert_eq!(store.unique_name("a:b"), "a:b 2");
     }
 }

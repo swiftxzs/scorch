@@ -1,10 +1,6 @@
-//! Central theme: an industrial, near-monochrome dark look.
-//!
-//! Near-black background, flat surfaces with hairline borders, one muted
-//! lime accent for whatever matters on a screen, monospaced figures for
-//! technical values (DPI, Hz, ms, %), and uppercase mono labels for
-//! sections. No glows, no gradients, no heavy shadows. Every page draws
-//! with the building blocks below so the look stays consistent.
+//! Central theme: dark flat surfaces, hairline borders, one warm ember accent,
+//! and a strict 6-step type scale so the GPU font atlas stays small and the UI
+//! stays consistent across every screen.
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Painter, Pos2,
@@ -27,33 +23,43 @@ pub fn glass(color: Color32, on: bool, alpha: u8) -> Color32 {
 
 pub const BG: Color32 = Color32::from_rgb(0x11, 0x13, 0x18);
 pub const SIDEBAR: Color32 = Color32::from_rgb(0x0e, 0x10, 0x14);
-pub const PANEL: Color32 = Color32::from_rgb(0x0e, 0x10, 0x14);
 /// Surface of cards and controls.
-pub const CARD: Color32 = Color32::from_rgb(0x1b, 0x1f, 0x26);
-pub const CARD_HOVER: Color32 = Color32::from_rgb(0x23, 0x28, 0x31);
-pub const FIELD: Color32 = Color32::from_rgb(0x15, 0x18, 0x1e);
-pub const BORDER: Color32 = Color32::from_rgb(0x30, 0x36, 0x40);
-pub const BORDER_SOFT: Color32 = Color32::from_rgb(0x25, 0x2a, 0x32);
-pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xe8, 0xeb);
+pub const CARD: Color32 = Color32::from_rgb(0x1a, 0x1d, 0x24);
+pub const CARD_HOVER: Color32 = Color32::from_rgb(0x22, 0x27, 0x30);
+pub const FIELD: Color32 = Color32::from_rgb(0x14, 0x17, 0x1d);
+pub const BORDER: Color32 = Color32::from_rgb(0x2e, 0x34, 0x3f);
+pub const BORDER_SOFT: Color32 = Color32::from_rgb(0x23, 0x28, 0x31);
+pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xed);
 pub const MID: Color32 = Color32::from_rgb(0xb4, 0xba, 0xc4);
 pub const MUTED: Color32 = Color32::from_rgb(0x8a, 0x91, 0x9c);
-pub const FAINT: Color32 = Color32::from_rgb(0x5c, 0x63, 0x70);
+pub const FAINT: Color32 = Color32::from_rgb(0x5e, 0x65, 0x72);
 
-/// Muted lime: the one accent.
-pub const ACCENT: Color32 = Color32::from_rgb(0xa8, 0xef, 0x70);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x1e, 0x27, 0x1b);
+/// Warm ember accent matching the Scorch brand and red F7 Xtreme hardware.
+pub const ACCENT: Color32 = Color32::from_rgb(0xee, 0x63, 0x52);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x2b, 0x1a, 0x19);
 /// Text and glyphs drawn on the accent colour.
 pub const ON_ACCENT: Color32 = Color32::from_rgb(0x11, 0x13, 0x18);
 
-/// Status colours, kept desaturated so the accent stays the loudest thing.
-pub const GREEN: Color32 = ACCENT;
-pub const GREEN_DIM: Color32 = ACCENT_SOFT;
+/// Status colours, kept restrained.
+pub const GREEN: Color32 = Color32::from_rgb(0x6c, 0xc6, 0x7a);
+pub const GREEN_DIM: Color32 = Color32::from_rgb(0x19, 0x28, 0x1d);
 pub const TEAL: Color32 = Color32::from_rgb(0x8f, 0xb8, 0xcc);
 pub const TEAL_DIM: Color32 = Color32::from_rgb(0x1a, 0x24, 0x2b);
 pub const AMBER: Color32 = Color32::from_rgb(0xe3, 0xb3, 0x5c);
 pub const AMBER_DIM: Color32 = Color32::from_rgb(0x2e, 0x26, 0x17);
 pub const RED: Color32 = Color32::from_rgb(0xe8, 0x6a, 0x62);
 pub const RED_DIM: Color32 = Color32::from_rgb(0x30, 0x1b, 0x1a);
+
+// ---------------------------------------------------------------------------
+// Strict 6-step type scale (minimises GPU glyph atlas size)
+// ---------------------------------------------------------------------------
+
+pub const T_XS: f32 = 11.0;
+pub const T_SM: f32 = 12.0;
+pub const T_BODY: f32 = 13.5;
+pub const T_SUB: f32 = 16.0;
+pub const T_HEAD: f32 = 22.0;
+pub const T_HERO: f32 = 32.0;
 
 /// Corner radii.
 const R_CARD: u8 = 10;
@@ -65,20 +71,20 @@ pub const INTER: &[u8] = include_bytes!("../assets/Inter.ttf");
 const MOUSE_PHOTO: &[u8] = include_bytes!("../assets/f7_xtreme.rgba");
 pub const MOUSE_PHOTO_SIZE: [usize; 2] = [294, 520];
 
-/// App logo, 128 px straight RGBA.
-const LOGO: &[u8] = include_bytes!("../assets/scorch_logo.rgba");
-const LOGO_SIZE: [usize; 2] = [128, 128];
+/// App logo, 64 px straight RGBA (reused for both window icon and sidebar/about).
+pub const LOGO_64: &[u8] = include_bytes!("../assets/scorch_64.rgba");
+const LOGO_SIZE: [usize; 2] = [64, 64];
 
 // ---------------------------------------------------------------------------
 // Typography
 // ---------------------------------------------------------------------------
 
-/// Monospaced font for figures: DPI, Hz, ms, percentages.
+/// Font for technical figures: DPI, Hz, ms, percentages.
 pub fn mono(size: f32) -> FontId {
     FontId::monospace(size)
 }
 
-/// A technical value in monospace.
+/// A technical value at one of the type-scale sizes.
 pub fn figure(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text.into()).font(mono(size)).color(TEXT)
 }
@@ -88,16 +94,21 @@ pub fn figure(text: impl Into<String>, size: f32) -> RichText {
 // ---------------------------------------------------------------------------
 
 pub fn install(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
+    let mut fonts = egui::FontDefinitions::empty();
     fonts.font_data.insert(
         "inter".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(INTER)),
     );
     fonts
         .families
-        .get_mut(&FontFamily::Proportional)
-        .expect("proportional family")
-        .insert(0, "inter".to_owned());
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .push("inter".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .push("inter".to_owned());
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.global_style()).clone();
@@ -107,7 +118,7 @@ pub fn install(ctx: &egui::Context) {
     v.window_fill = CARD;
     v.faint_bg_color = CARD;
     v.extreme_bg_color = FIELD;
-    v.selection.bg_fill = Color32::from_rgba_unmultiplied(0xa8, 0xef, 0x70, 60);
+    v.selection.bg_fill = Color32::from_rgba_unmultiplied(0xee, 0x63, 0x52, 60);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
     v.hyperlink_color = ACCENT;
     v.warn_fg_color = AMBER;
@@ -115,7 +126,6 @@ pub fn install(ctx: &egui::Context) {
     v.window_stroke = Stroke::new(1.0, BORDER);
     v.window_corner_radius = CornerRadius::same(R_CARD);
     v.menu_corner_radius = CornerRadius::same(8);
-    // Borders instead of shadows.
     v.window_shadow = egui::epaint::Shadow {
         offset: [0, 6],
         blur: 16,
@@ -171,27 +181,14 @@ pub fn install(ctx: &egui::Context) {
     style.spacing.combo_width = 170.0;
     style.spacing.menu_margin = Margin::same(6);
     style.spacing.window_margin = Margin::same(16);
-    // Short, restrained transitions.
     style.animation_time = 0.12;
 
     style.text_styles = [
-        (
-            TextStyle::Heading,
-            FontId::new(22.0, FontFamily::Proportional),
-        ),
-        (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
-        (
-            TextStyle::Button,
-            FontId::new(13.0, FontFamily::Proportional),
-        ),
-        (
-            TextStyle::Small,
-            FontId::new(11.0, FontFamily::Proportional),
-        ),
-        (
-            TextStyle::Monospace,
-            FontId::new(12.5, FontFamily::Monospace),
-        ),
+        (TextStyle::Heading, FontId::proportional(T_HEAD)),
+        (TextStyle::Body, FontId::proportional(T_BODY)),
+        (TextStyle::Button, FontId::proportional(T_BODY)),
+        (TextStyle::Small, FontId::proportional(T_XS)),
+        (TextStyle::Monospace, FontId::monospace(T_SM)),
     ]
     .into();
 
@@ -211,26 +208,17 @@ pub fn card() -> Frame {
         .inner_margin(Margin::same(20))
 }
 
-/// Recessed area inside a card (lists, previews).
-pub fn inset() -> Frame {
-    Frame::new()
-        .fill(FIELD)
-        .stroke(Stroke::new(1.0, BORDER_SOFT))
-        .corner_radius(CornerRadius::same(R_CONTROL))
-        .inner_margin(Margin::symmetric(10, 8))
-}
-
-/// Section label: small uppercase monospace, letter-spaced.
+/// Section label: small uppercase, letter-spaced.
 pub fn section(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text.to_uppercase())
-            .font(mono(10.5))
+            .size(T_XS)
             .color(MUTED)
-            .extra_letter_spacing(1.2),
+            .extra_letter_spacing(1.0),
     );
 }
 
-/// Small outlined tag in uppercase mono.
+/// Small outlined tag for actionable/abnormal states only.
 pub fn badge(ui: &mut Ui, text: &str, fg: Color32, _bg: Color32) {
     Frame::new()
         .stroke(Stroke::new(1.0, fg.gamma_multiply(0.55)))
@@ -239,9 +227,9 @@ pub fn badge(ui: &mut Ui, text: &str, fg: Color32, _bg: Color32) {
         .show(ui, |ui| {
             ui.label(
                 RichText::new(text.to_uppercase())
-                    .font(mono(9.5))
+                    .size(T_XS)
                     .color(fg)
-                    .extra_letter_spacing(0.8),
+                    .extra_letter_spacing(0.6),
             );
         });
 }
@@ -255,7 +243,7 @@ pub fn dot(ui: &mut Ui, color: Color32, size: f32) {
 pub fn primary(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(
         RichText::new(text.into())
-            .size(13.0)
+            .size(T_BODY)
             .color(ON_ACCENT)
             .strong(),
     )
@@ -267,7 +255,7 @@ pub fn primary(text: impl Into<String>) -> egui::Button<'static> {
 
 /// Outlined secondary button.
 pub fn ghost(text: impl Into<String>) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.into()).size(12.5).color(TEXT))
+    egui::Button::new(RichText::new(text.into()).size(T_SM).color(TEXT))
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(R_CONTROL))
@@ -275,7 +263,7 @@ pub fn ghost(text: impl Into<String>) -> egui::Button<'static> {
 }
 
 pub fn ghost_small(text: impl Into<String>) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.into()).size(11.5).color(MID))
+    egui::Button::new(RichText::new(text.into()).size(T_SM).color(MID))
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::new(1.0, BORDER))
         .corner_radius(CornerRadius::same(R_CONTROL))
@@ -283,15 +271,14 @@ pub fn ghost_small(text: impl Into<String>) -> egui::Button<'static> {
 }
 
 pub fn danger(text: impl Into<String>) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text.into()).size(12.5).color(RED))
+    egui::Button::new(RichText::new(text.into()).size(T_SM).color(RED))
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::new(1.0, RED.gamma_multiply(0.5)))
         .corner_radius(CornerRadius::same(R_CONTROL))
         .min_size(vec2(0.0, 32.0))
 }
 
-/// One option of a segmented choice. Labels are monospace because they
-/// are nearly always figures (DPI, Hz, stage counts).
+/// One option of a segmented choice.
 pub fn segment(ui: &mut Ui, text: &str, selected: bool, width: f32) -> Response {
     let size = vec2(width, 32.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -319,40 +306,38 @@ pub fn segment(ui: &mut Ui, text: &str, selected: bool, width: f32) -> Response 
         rect.center(),
         Align2::CENTER_CENTER,
         text,
-        mono(12.5),
+        mono(T_SM),
         color,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub fn page_header(ui: &mut Ui, title: &str, subtitle: &str, right: impl FnOnce(&mut Ui)) {
+/// Clean page header: title on the left, contextual actions on the right.
+pub fn page_header(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            ui.label(RichText::new(title).size(22.0).color(TEXT).strong());
-            ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
-        });
+        ui.label(RichText::new(title).size(T_HEAD).color(TEXT).strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             right(ui);
         });
     });
-    ui.add_space(18.0);
+    ui.add_space(16.0);
 }
 
-/// Label, big monospaced figure, and a note under it. No container of its
-/// own: put several in a row inside one card.
+/// Label, big figure, and a note under it.
 pub fn metric(ui: &mut Ui, label: &str, value: &str, unit: &str, note: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         section(ui, label);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
-            ui.label(figure(value, 30.0));
+            ui.label(figure(value, T_HERO));
             if !unit.is_empty() {
-                ui.label(RichText::new(unit).font(mono(12.0)).color(MUTED));
+                ui.label(RichText::new(unit).size(T_SM).color(MUTED));
             }
         });
-        ui.label(RichText::new(note).size(11.5).color(MUTED));
+        if !note.is_empty() {
+            ui.label(RichText::new(note).size(T_XS).color(MUTED));
+        }
     });
 }
 
@@ -478,7 +463,7 @@ pub fn nav_item(
         pos2(rect.left() + 36.0, rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(13.0),
+        FontId::proportional(T_BODY),
         if selected {
             TEXT
         } else {
@@ -490,17 +475,14 @@ pub fn nav_item(
             pos2(rect.right() - 12.0, rect.center().y),
             Align2::RIGHT_CENTER,
             n.to_string(),
-            mono(11.0),
+            mono(T_XS),
             FAINT,
         );
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Bar chart of the DPI stages. Each bar carries its stage colour; the
-/// active stage is labelled and the one being edited is outlined.
-/// Heights use a log scale so 400 and 26000 both stay readable.
-/// Returns the stage that was clicked.
+/// Bar chart of the DPI stages. Always clickable; returns the clicked stage.
 pub fn stage_strip(
     ui: &mut Ui,
     stages: &[(u32, [u8; 3])],
@@ -528,15 +510,8 @@ pub fn stage_strip(
         let h = 10.0 + (plot_h - 10.0) * frac.clamp(0.0, 1.0);
         let bar = Rect::from_min_size(pos2(x, rect.top() + plot_h - h), vec2(bar_w, h));
         let hit = Rect::from_min_max(pos2(x, rect.top()), pos2(x + bar_w, rect.bottom()));
-        let sense = if selected.is_some() {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let resp = ui.interact(hit, ui.make_persistent_id(("stage", i)), sense);
-        let hover =
-            ui.ctx()
-                .animate_bool_with_time(resp.id, resp.hovered() && selected.is_some(), 0.1);
+        let resp = ui.interact(hit, ui.make_persistent_id(("stage", i)), Sense::click());
+        let hover = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.1);
         let is_active = i == active;
         let is_selected = selected == Some(i);
         let stage_color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
@@ -563,7 +538,7 @@ pub fn stage_strip(
             pos2(x + bar_w / 2.0, rect.top() + plot_h + 12.0),
             Align2::CENTER_CENTER,
             dpi.to_string(),
-            mono(13.0),
+            mono(T_BODY),
             if is_active || is_selected { TEXT } else { MID },
         );
         painter.text(
@@ -574,13 +549,13 @@ pub fn stage_strip(
             } else {
                 format!("STAGE {}", i + 1)
             },
-            mono(9.5),
+            mono(T_XS),
             if is_active { ACCENT } else { FAINT },
         );
         if resp.clicked() {
             clicked = Some(i);
         }
-        if selected.is_some() && resp.hovered() {
+        if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
     }
@@ -622,9 +597,9 @@ pub fn setting_row(ui: &mut Ui, title: &str, help: &str, control: impl FnOnce(&m
         ui.vertical(|ui| {
             ui.set_width(text_w);
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(title).size(13.0).color(TEXT));
+            ui.label(RichText::new(title).size(T_BODY).color(TEXT));
             if !help.is_empty() {
-                ui.label(RichText::new(help).size(11.5).color(MUTED));
+                ui.label(RichText::new(help).size(T_XS).color(MUTED));
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), control);
@@ -709,21 +684,21 @@ pub fn macro_row(ui: &mut Ui, name: &str, steps: usize, kind: &str, selected: bo
         icon.center(),
         Align2::CENTER_CENTER,
         initial,
-        mono(13.0),
+        mono(T_BODY),
         if selected { ACCENT } else { MID },
     );
     painter.text(
         pos2(rect.left() + 54.0, rect.top() + 18.0),
         Align2::LEFT_CENTER,
         name,
-        FontId::proportional(13.0),
+        FontId::proportional(T_BODY),
         if selected { TEXT } else { MID },
     );
     painter.text(
         pos2(rect.left() + 54.0, rect.top() + 36.0),
         Align2::LEFT_CENTER,
-        format!("{} steps · {}", steps, kind),
-        mono(10.0),
+        format!("{steps} steps · {kind}"),
+        mono(T_XS),
         FAINT,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -750,7 +725,7 @@ pub fn step_row(
         pos2(rect.left() + 14.0, rect.center().y),
         Align2::LEFT_CENTER,
         format!("{:02}", index + 1),
-        mono(10.0),
+        mono(T_XS),
         FAINT,
     );
 
@@ -770,7 +745,7 @@ pub fn step_row(
         badge.center(),
         Align2::CENTER_CENTER,
         badge_text,
-        mono(9.5),
+        mono(T_XS),
         badge_fg,
     );
 
@@ -778,21 +753,21 @@ pub fn step_row(
         pos2(rect.left() + 92.0, rect.top() + 17.0),
         Align2::LEFT_CENTER,
         action,
-        FontId::proportional(12.8),
+        FontId::proportional(T_BODY),
         if selected { TEXT } else { MID },
     );
     painter.text(
         pos2(rect.left() + 92.0, rect.top() + 33.0),
         Align2::LEFT_CENTER,
         detail,
-        mono(10.0),
+        mono(T_XS),
         FAINT,
     );
     painter.text(
         pos2(rect.right() - 12.0, rect.center().y),
         Align2::RIGHT_CENTER,
         time,
-        mono(11.0),
+        mono(T_SM),
         MUTED,
     );
 
@@ -806,7 +781,7 @@ pub fn battery_bar(ui: &mut Ui, percent: u8, width: f32) {
     let seg_w = (width - gap * (segments - 1) as f32) / segments as f32;
     let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
     let lit = ((percent.min(100) as f32 / 10.0).ceil() as usize).min(segments);
-    let color = if percent <= 20 { RED } else { ACCENT };
+    let color = if percent <= 20 { RED } else { GREEN };
     for i in 0..segments {
         let r = Rect::from_min_size(
             pos2(rect.left() + i as f32 * (seg_w + gap), rect.top()),
@@ -822,16 +797,16 @@ pub fn battery_bar(ui: &mut Ui, percent: u8, width: f32) {
 
 pub fn key_value(ui: &mut Ui, key: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(key).size(11.5).color(MUTED));
+        ui.label(RichText::new(key).size(T_SM).color(MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(value).font(mono(11.5)).color(MID));
+            ui.label(RichText::new(value).font(mono(T_SM)).color(TEXT));
         });
     });
 }
 
 pub fn human_ms(ms: u32) -> String {
     if ms < 1000 {
-        format!("{} ms", ms)
+        format!("{ms} ms")
     } else {
         format!("{:.2} s", ms as f32 / 1000.0)
     }
@@ -892,7 +867,7 @@ pub fn mouse_photo(ui: &mut Ui, height: f32, dim: bool) -> Rect {
 /// The Scorch logo, `size` points square.
 pub fn logo(ui: &mut Ui, size: f32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    let tex = cached_texture(ui.ctx(), "scorch_logo", LOGO_SIZE, LOGO);
+    let tex = cached_texture(ui.ctx(), "scorch_logo", LOGO_SIZE, LOGO_64);
     paint_image(ui, &tex, rect, Color32::WHITE);
     rect
 }

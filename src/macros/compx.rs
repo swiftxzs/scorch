@@ -23,9 +23,15 @@
 use super::model::{HeaderMode, MacroDoc, Step};
 
 const MAGIC: &[u8; 5] = b"Compx";
+/// Maximum total file size accepted when importing a macro file.
+pub const MAX_IMPORT_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_STEPS: usize = 10_000;
+const MAX_FIELD_BYTES: usize = 256 * 1024;
+const MAX_QSTRING_BYTES: usize = 1024;
 
 pub struct CompxImport {
     pub mac: MacroDoc,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub notes: Vec<String>,
 }
 
@@ -104,11 +110,11 @@ pub fn read(data: &[u8]) -> Result<CompxImport, String> {
     }
 
     let count = take_u32(data, &mut pos, "item count")? as usize;
-    if count > 10_000 {
+    if count > MAX_STEPS {
         return Err(format!("item count {count} is implausible; refusing"));
     }
 
-    let mut steps = Vec::with_capacity(count);
+    let mut steps = Vec::with_capacity(count.min(256));
     for item in 0..count {
         let text = read_qstring(data, &mut pos, item)?;
         // QIcon slot. Skip one length-prefixed field; an empty field is what
@@ -208,56 +214,60 @@ fn write_qstring(out: &mut Vec<u8>, text: &str) {
 }
 
 fn take_u32(data: &[u8], pos: &mut usize, what: &str) -> Result<u32, String> {
-    if *pos + 4 > data.len() {
+    let end = pos
+        .checked_add(4)
+        .ok_or_else(|| format!("truncated {what}"))?;
+    if end > data.len() {
         return Err(format!("truncated {what}"));
     }
     let value = u32::from_le_bytes([data[*pos], data[*pos + 1], data[*pos + 2], data[*pos + 3]]);
-    *pos += 4;
+    *pos = end;
     Ok(value)
 }
 
 fn take_field<'a>(data: &'a [u8], pos: &mut usize, what: &str) -> Result<&'a [u8], String> {
     let len = take_u32(data, pos, what)? as usize;
-    if len > 16 * 1024 * 1024 {
+    if len > MAX_FIELD_BYTES {
         return Err(format!("{what} length {len} is too large"));
     }
-    if *pos + len > data.len() {
+    let end = pos
+        .checked_add(len)
+        .ok_or_else(|| format!("{what} length overflow"))?;
+    if end > data.len() {
         return Err(format!(
             "truncated {what}: need {len} bytes, {} left",
             data.len() - *pos
         ));
     }
-    let slice = &data[*pos..*pos + len];
-    *pos += len;
+    let slice = &data[*pos..end];
+    *pos = end;
     Ok(slice)
 }
 
 fn read_qstring(data: &[u8], pos: &mut usize, item: usize) -> Result<String, String> {
-    if *pos + 4 > data.len() {
-        return Err(format!("row {item}: truncated string length"));
-    }
-    let len =
-        u32::from_le_bytes([data[*pos], data[*pos + 1], data[*pos + 2], data[*pos + 3]]) as usize;
-    *pos += 4;
+    let len = take_u32(data, pos, &format!("row {item} string length"))? as usize;
     if len == u32::MAX as usize {
         return Ok(String::new());
     }
-    if len > 4 * 1024 * 1024 {
+    if len > MAX_QSTRING_BYTES {
         return Err(format!("row {item}: string length {len} is too large"));
     }
     if !len.is_multiple_of(2) {
         return Err(format!("row {item}: odd UTF-16 byte length {len}"));
     }
-    if *pos + len > data.len() {
+    let end = pos
+        .checked_add(len)
+        .ok_or_else(|| format!("row {item}: string length overflow"))?;
+    if end > data.len() {
         return Err(format!("row {item}: truncated string data"));
     }
-    let units: Vec<u16> = data[*pos..*pos + len]
+    let units: Vec<u16> = data[*pos..end]
         .as_chunks::<2>()
         .0
         .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
-    *pos += len;
+    *pos = end;
     let mut text = String::from_utf16_lossy(&units);
     while text.ends_with('\0') {
         text.pop();

@@ -272,11 +272,26 @@ impl MouseConfig {
         if !(1..=DPI_SLOTS).contains(&self.stage_count) || self.active_stage >= self.stage_count {
             return Err("invalid DPI stage selection".to_owned());
         }
+        for stage in &self.stages[..self.stage_count] {
+            if !(50..=MAX_WRITE_DPI).contains(&stage.x) || !(50..=MAX_WRITE_DPI).contains(&stage.y)
+            {
+                return Err(format!("DPI must be between 50 and {MAX_WRITE_DPI}"));
+            }
+        }
         if !self.buttons.contains(&LEFT_CLICK) {
             return Err("one button must stay Left click".to_owned());
         }
         if self.key_response_ms > MAX_KEY_RESPONSE_MS {
             return Err(format!("key response must be 0–{MAX_KEY_RESPONSE_MS} ms"));
+        }
+        if !LOD_OPTIONS.iter().any(|(_, v)| *v == self.lod) {
+            return Err("unsupported lift-off distance".to_owned());
+        }
+        if !SENSOR_MODES.iter().any(|(_, v)| *v == self.sensor_mode) {
+            return Err("unsupported sensor mode".to_owned());
+        }
+        if self.performance_time == 0 {
+            return Err("performance time can't be zero".to_owned());
         }
         if self.sleep_time == 0 {
             return Err("sleep time can't be zero".to_owned());
@@ -398,7 +413,16 @@ pub fn polling_hz(code: u8) -> Option<u16> {
 }
 
 pub fn polling_code(hz: u16) -> Option<u8> {
-    (0..=0x40u8).find(|c| polling_hz(*c) == Some(hz))
+    Some(match hz {
+        125 => 0x08,
+        250 => 0x04,
+        500 => 0x02,
+        1000 => 0x01,
+        2000 => 0x10,
+        4000 => 0x20,
+        8000 => 0x40,
+        _ => return None,
+    })
 }
 
 /// One DPI slot: `x_lo, y_lo, ex, check`, as `Sensor::WriteDPI` in the
@@ -423,6 +447,7 @@ pub fn decode_dpi(e: &[u8]) -> (u32, u32) {
 /// to `FINE_DPI_MAX`, then mode 1 (100-DPI steps), as the original app does.
 pub fn encode_dpi(x: u32, y: u32) -> [u8; 4] {
     let axis = |d: u32| {
+        let d = d.clamp(50, MAX_WRITE_DPI);
         let (mode, step) = if d > FINE_DPI_MAX {
             (1u8, 100)
         } else {

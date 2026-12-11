@@ -81,8 +81,14 @@ impl RealDevice {
     }
 
     /// Find and open the vendor channel of a connected IGNIX dongle or mouse.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open() -> Result<Self, String> {
-        let (dev, wireless, serial) = find()?;
+        let mut api = new_api()?;
+        Self::open_with(&mut api)
+    }
+
+    pub fn open_with(api: &mut HidApi) -> Result<Self, String> {
+        let (dev, wireless, serial) = find_with(api)?;
         let mut device = Self {
             dev,
             name: MOUSE_NAME.to_owned(),
@@ -99,7 +105,7 @@ impl RealDevice {
             lost: false,
             stale: false,
         };
-        device.refresh();
+        device.refresh_with(api);
         Ok(device)
     }
 
@@ -116,14 +122,17 @@ impl RealDevice {
         self.loaded
     }
 
-    pub fn due_for_refresh(&self, every: Duration) -> bool {
-        self.last_refresh.elapsed() >= every
+    /// Re-read everything from the mouse. Never writes settings.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn refresh(&mut self) {
+        if let Ok(mut api) = new_api() {
+            self.refresh_with(&mut api);
+        }
     }
 
-    /// Re-read everything from the mouse. Never writes settings.
-    pub fn refresh(&mut self) {
+    pub fn refresh_with(&mut self, api: &mut HidApi) {
         self.last_refresh = Instant::now();
-        if self.lost && !self.reopen() {
+        if self.lost && !self.reopen_with(api) {
             return;
         }
         match self.read_all() {
@@ -140,8 +149,8 @@ impl RealDevice {
 
     /// Look for the receiver or cable again after the handle failed.
     /// Returns true when a fresh handle is open.
-    fn reopen(&mut self) -> bool {
-        match find() {
+    fn reopen_with(&mut self, api: &mut HidApi) -> bool {
+        match find_with(api) {
             Ok((dev, wireless, serial)) => {
                 self.dev = dev;
                 self.wireless = wireless;
@@ -169,10 +178,6 @@ impl RealDevice {
         self.battery_mv = u16::from_be_bytes([battery[8], battery[9]]);
         self.battery = battery_percent(self.battery_mv);
 
-        if let Ok(version) = self.request(CMD_VERSION, &[]) {
-            self.firmware = format!("{}.{}", version[6], version[7]);
-        }
-
         // Cheap poll: report rate, stage count and active stage change from
         // the mouse's own buttons. Anything else only changes when we write.
         let head = self.read_flash(0, 6)?;
@@ -188,8 +193,11 @@ impl RealDevice {
         Ok(())
     }
 
-    /// Read the whole settings area.
+    /// Read the whole settings area and firmware version.
     fn reload(&mut self) -> Result<(), String> {
+        if let Ok(version) = self.request(CMD_VERSION, &[]) {
+            self.firmware = format!("{}.{}", version[6], version[7]);
+        }
         let flash = self.read_flash(0, mouse::FLASH_LEN)?;
         let mut config = MouseConfig::decode(&flash)?;
         config.long_range = self.request(CMD_GET_LONG_RANGE, &[])?[6] != 0;
@@ -220,10 +228,17 @@ impl RealDevice {
         if !self.connected {
             return Err("mouse is asleep or switched off; move it and try again".to_owned());
         }
+        if data.len() > 10 {
+            return Err(format!("flash write too large ({} bytes)", data.len()));
+        }
         let [_, a2, a3, a4] = (addr as u32).to_be_bytes();
-        let mut args = vec![a2, a3, a4, data.len() as u8];
-        args.extend_from_slice(data);
-        let echo = self.request(CMD_WRITE_FLASH, &args)?;
+        let mut args = [0u8; 14];
+        args[0] = a2;
+        args[1] = a3;
+        args[2] = a4;
+        args[3] = data.len() as u8;
+        args[4..4 + data.len()].copy_from_slice(data);
+        let echo = self.request(CMD_WRITE_FLASH, &args[..4 + data.len()])?;
         if echo[6..6 + data.len()] != *data {
             return Err(format!("mouse did not accept the write at 0x{addr:04x}"));
         }
@@ -236,6 +251,12 @@ impl RealDevice {
 
     /// Send one request and wait for the matching reply.
     fn request(&mut self, cmd: u8, args: &[u8]) -> Result<[u8; REPORT_LEN], String> {
+        if args.len() > REPORT_LEN - 3 {
+            return Err(format!(
+                "command 0x{cmd:02x} payload too large ({} bytes)",
+                args.len()
+            ));
+        }
         let mut pkt = [0u8; REPORT_LEN];
         pkt[0] = 0x08;
         pkt[1] = cmd;
@@ -288,12 +309,17 @@ impl RealDevice {
     }
 }
 
+/// Create a reusable `HidApi` with global enumeration disabled so we only
+/// inspect our vendor's devices.
+pub fn new_api() -> Result<HidApi, String> {
+    HidApi::disable_device_discovery();
+    HidApi::new().map_err(|e| e.to_string())
+}
+
 /// Open the vendor channel of the first IGNIX receiver or wired mouse.
 /// Returns the handle, whether it is the wireless receiver, and its serial.
-fn find() -> Result<(HidDevice, bool, String), String> {
-    // Only list our vendor's devices instead of every HID device.
-    HidApi::disable_device_discovery();
-    let mut api = HidApi::new().map_err(|e| e.to_string())?;
+fn find_with(api: &mut HidApi) -> Result<(HidDevice, bool, String), String> {
+    api.reset_devices().map_err(|e| e.to_string())?;
     api.add_devices(VID, 0).map_err(|e| e.to_string())?;
     let info = PIDS
         .iter()
@@ -303,7 +329,7 @@ fn find() -> Result<(HidDevice, bool, String), String> {
             })
         })
         .ok_or_else(|| "no IGNIX dongle or mouse found".to_owned())?;
-    let dev = info.open_device(&api).map_err(|e| e.to_string())?;
+    let dev = info.open_device(api).map_err(|e| e.to_string())?;
     let serial = info.serial_number().unwrap_or("").to_owned();
     Ok((dev, info.product_id() == 0xF517, serial))
 }
@@ -371,9 +397,6 @@ impl HidBackend for RealDevice {
         // Show what the mouse really holds, even after a partial failure.
         self.reload()?;
         result
-    }
-    fn download_macro(&mut self, _name: &str, _steps: usize) -> Result<(), String> {
-        Err("sending macros to the mouse is not supported yet".to_owned())
     }
 }
 

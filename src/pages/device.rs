@@ -3,7 +3,7 @@
 use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::app::IgnixApp;
-use crate::hid::{HidBackend, POLLING_RATES};
+use crate::hid::POLLING_RATES;
 use crate::mouse::{
     DPI_SLOTS, FINE_DPI_MAX, LOD_OPTIONS, MAX_WRITE_DPI, PERFORMANCE_TIMES, SENSOR_MODES, round_dpi,
 };
@@ -14,18 +14,23 @@ const PRESETS: [u32; 7] = [400, 800, 1600, 2400, 3200, 6400, 12_800];
 /// Apply / Revert controls shared by every page that edits mouse settings.
 pub fn header_actions(app: &mut IgnixApp, ui: &mut egui::Ui) {
     let modified = app.device_modified();
+    let label = if app.applying {
+        "Applying…"
+    } else {
+        "Apply to mouse"
+    };
     let apply = ui.add_enabled(
-        modified && app.device.connected(),
-        theme::primary("Apply to mouse"),
+        modified && app.device.connected() && !app.applying,
+        theme::primary(label),
     );
     if apply.clicked() {
         app.apply_device();
     }
-    if modified {
+    if modified && !app.applying {
         if ui.add(theme::ghost("Revert")).clicked() {
             app.revert_device();
         }
-        theme::badge(ui, "NOT APPLIED", theme::AMBER, theme::AMBER_DIM);
+        theme::badge(ui, "UNAPPLIED", theme::AMBER, theme::AMBER_DIM);
     }
 }
 
@@ -39,19 +44,19 @@ pub fn waiting_for_mouse(app: &IgnixApp, ui: &mut egui::Ui) -> bool {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
             ui.add_space(16.0);
-            theme::mouse_photo(ui, 240.0, true);
+            theme::mouse_photo(ui, 220.0, true);
             ui.add_space(14.0);
             ui.label(
                 RichText::new("Waiting for the mouse")
-                    .size(17.0)
+                    .size(theme::T_SUB)
                     .color(theme::TEXT)
                     .strong(),
             );
             ui.label(
                 RichText::new(
-                    "Move it or click a button and its settings load here. Scorch reconnects on its own.",
+                    "Move it or click a button and its settings will load here automatically.",
                 )
-                .size(12.0)
+                .size(theme::T_SM)
                 .color(theme::MUTED),
             );
             ui.add_space(16.0);
@@ -61,12 +66,7 @@ pub fn waiting_for_mouse(app: &IgnixApp, ui: &mut egui::Ui) -> bool {
 }
 
 pub fn show_dpi(app: &mut IgnixApp, ui: &mut egui::Ui) {
-    theme::page_header(
-        ui,
-        "DPI & Sensor",
-        "DPI stages, polling rate and sensor behaviour",
-        |ui| header_actions(app, ui),
-    );
+    theme::page_header(ui, "DPI & Sensor", |ui| header_actions(app, ui));
     if waiting_for_mouse(app, ui) {
         return;
     }
@@ -102,7 +102,6 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             theme::section(ui, "DPI stages");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // Built right-to-left: highest count first.
                 for n in (1..=DPI_SLOTS).rev() {
                     if theme::segment(ui, &n.to_string(), app.draft.stage_count == n, 28.0)
                         .clicked()
@@ -112,7 +111,7 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
                         app.edit_stage = app.edit_stage.min(n - 1);
                     }
                 }
-                ui.label(RichText::new("Count").size(11.5).color(theme::MUTED));
+                ui.label(RichText::new("Count").size(theme::T_SM).color(theme::MUTED));
             });
         });
         ui.add_space(10.0);
@@ -131,11 +130,9 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
         }
         ui.add_space(6.0);
         ui.label(
-            RichText::new(
-                "Click a stage to edit it. The DPI button on the mouse cycles through the stages.",
-            )
-            .size(11.0)
-            .color(theme::FAINT),
+            RichText::new("Click a stage to edit it. The DPI button on the mouse cycles stages.")
+                .size(theme::T_XS)
+                .color(theme::FAINT),
         );
     });
 }
@@ -158,26 +155,22 @@ fn stage_editor(app: &mut IgnixApp, ui: &mut egui::Ui) {
         let linked = app.linked_dpi;
         let stage = &mut app.draft.stages[i];
         ui.horizontal(|ui| {
-            ui.label(theme::figure(stage.x.to_string(), 48.0));
+            ui.label(theme::figure(stage.x.to_string(), theme::T_HERO));
             ui.add_space(2.0);
-            ui.label(
-                RichText::new("DPI")
-                    .font(theme::mono(13.0))
-                    .color(theme::MUTED),
-            );
+            ui.label(RichText::new("DPI").size(theme::T_SM).color(theme::MUTED));
             if !linked {
                 ui.label(
                     RichText::new(format!("× {} Y", stage.y))
-                        .font(theme::mono(13.0))
+                        .size(theme::T_SM)
                         .color(theme::MUTED),
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.color_edit_button_srgb(&mut stage.color);
-                ui.label(RichText::new("Colour").size(11.5).color(theme::MUTED));
+                ui.label(RichText::new("Colour").size(theme::T_SM).color(theme::MUTED));
             });
         });
-        ui.add_space(6.0);
+        ui.add_space(8.0);
 
         let slider_width = (ui.available_width() - 120.0).max(120.0);
         ui.spacing_mut().slider_width = slider_width;
@@ -199,7 +192,7 @@ fn stage_editor(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 }
             }
         });
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         ui.horizontal(|ui| {
             let is_active = i == app.draft.active_stage;
             if ui
@@ -210,9 +203,9 @@ fn stage_editor(app: &mut IgnixApp, ui: &mut egui::Ui) {
             }
             ui.label(
                 RichText::new(format!(
-                    "50–{FINE_DPI_MAX} DPI in 50 steps, up to {MAX_WRITE_DPI} in 100 steps."
+                    "50–{FINE_DPI_MAX} in 50 steps · up to {MAX_WRITE_DPI} in 100 steps"
                 ))
-                .size(11.0)
+                .size(theme::T_XS)
                 .color(theme::FAINT),
             );
         });
@@ -224,7 +217,7 @@ fn axis(ui: &mut egui::Ui, label: &str, value: &mut u32) -> bool {
     ui.horizontal(|ui| {
         ui.add_sized(
             [28.0, 20.0],
-            egui::Label::new(RichText::new(label).size(11.0).color(theme::MUTED)),
+            egui::Label::new(RichText::new(label).size(theme::T_XS).color(theme::MUTED)),
         );
         let slider = ui.add(
             egui::Slider::new(value, 50..=MAX_WRITE_DPI)
@@ -256,19 +249,15 @@ fn polling(app: &mut IgnixApp, ui: &mut egui::Ui) {
         theme::section(ui, "Polling rate");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(theme::figure(app.draft.polling.to_string(), 34.0));
-            ui.label(
-                RichText::new("Hz")
-                    .font(theme::mono(13.0))
-                    .color(theme::MUTED),
-            );
+            ui.label(theme::figure(app.draft.polling.to_string(), theme::T_HERO));
+            ui.label(RichText::new("Hz").size(theme::T_SM).color(theme::MUTED));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!(
                         "{} ms report interval",
                         (1000.0 / app.draft.polling.max(1) as f32 * 1000.0).round() / 1000.0
                     ))
-                    .font(theme::mono(11.0))
+                    .size(theme::T_XS)
                     .color(theme::MUTED),
                 );
             });
@@ -291,7 +280,7 @@ fn polling(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.label(
             RichText::new("Rates above 1000 Hz use more CPU and battery.")
-                .size(11.0)
+                .size(theme::T_XS)
                 .color(theme::FAINT),
         );
     });
@@ -322,7 +311,7 @@ fn sensor(app: &mut IgnixApp, ui: &mut egui::Ui) {
         theme::setting_row(
             ui,
             "Highest performance",
-            "Keeps the sensor at full power for a while after you stop moving.",
+            "Keeps the sensor at full power after you stop moving.",
             |ui| {
                 theme::toggle(ui, &mut d.performance);
                 ui.add_enabled_ui(d.performance, |ui| {
@@ -338,6 +327,14 @@ fn sensor(app: &mut IgnixApp, ui: &mut egui::Ui) {
         );
         theme::hairline(ui);
         ui.add_space(6.0);
+        theme::setting_row(
+            ui,
+            "20K FPS scanning",
+            "Reads 20,000 frames per second. Smoother at speed, shorter battery life.",
+            |ui| {
+                theme::toggle(ui, &mut d.fps_20k);
+            },
+        );
         theme::setting_row(
             ui,
             "Motion sync",

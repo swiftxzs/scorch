@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use crate::keys;
-
 /// The three explicit checkbox codes seen in the original UI (`0xFE`, `0xFD`)
 /// plus the default header byte and the 1..=250 spin-box value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,22 +20,12 @@ impl HeaderMode {
         }
     }
 
-    pub fn code_label(self, repeat: u8) -> String {
-        format!("0x{:02X}", self.code(repeat))
-    }
-
     pub fn hint(self) -> &'static str {
         match self {
-            HeaderMode::Default => {
-                "Neutral header (0xFF). The original writes this when none of the type controls are set."
-            }
-            HeaderMode::Toggle => {
-                "Toggle flag (0xFE), read from the checked box at [item+0x64] in the original build."
-            }
-            HeaderMode::Hold => {
-                "Hold flag (0xFD), read from [item+0x1C] or [item+0x50] in the original build."
-            }
-            HeaderMode::Repeat => "Custom 1-250 header taken from the spin box at [item+0x4C].",
+            HeaderMode::Default => "Runs the sequence once when triggered.",
+            HeaderMode::Toggle => "Starts on press and loops until pressed again.",
+            HeaderMode::Hold => "Loops while the assigned button is held down.",
+            HeaderMode::Repeat => "Runs the sequence a fixed number of times (1–250).",
         }
     }
 
@@ -91,7 +79,7 @@ impl Step {
     pub fn key(name: &str) -> Self {
         Self {
             kind: StepKind::Key,
-            key: name.to_owned(),
+            key: sanitize_key(name),
             hold_ms: 40,
             flag: false,
         }
@@ -150,20 +138,26 @@ impl Step {
             Some((name, hold)) => (name, hold.parse::<u32>().unwrap_or(40)),
             None => (text, 40),
         };
-        if name.trim().is_empty() {
+        let clean = sanitize_key(name);
+        if clean.is_empty() {
             return None;
         }
         Some(Self {
             kind: StepKind::Key,
-            key: name.trim().to_owned(),
+            key: clean,
             hold_ms: hold.clamp(1, 600_000),
             flag,
         })
     }
+}
 
-    pub fn key_code(&self) -> Option<u16> {
-        keys::code_for(&self.key)
-    }
+/// Strip control characters and whitespace from a key token so it cannot break
+/// the line-oriented `.ini` format on save.
+pub fn sanitize_key(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .take(32)
+        .collect()
 }
 
 fn parse_ms(text: &str) -> Option<u32> {

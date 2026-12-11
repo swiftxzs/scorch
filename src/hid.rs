@@ -1,7 +1,15 @@
-//! HID boundary. `Device` picks the real mouse (see `hid_real`) when one is
-//! connected, otherwise an in-process mock that records writes.
+//! HID boundary and background device worker.
+//!
+//! All USB HID enumeration, polling, and flash writes run on a dedicated
+//! background thread so the UI never blocks on HID timeouts or retries.
 
-use crate::hid_real::RealDevice;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use eframe::egui;
+
+use crate::hid_real::{self, RealDevice};
 use crate::mouse::MouseConfig;
 
 pub use crate::mouse::POLLING_RATES;
@@ -16,27 +24,9 @@ pub trait HidBackend {
     fn config(&self) -> &MouseConfig;
     /// Write whatever differs between `config()` and `new`.
     fn apply(&mut self, new: &MouseConfig) -> Result<(), String>;
-    fn download_macro(&mut self, name: &str, steps: usize) -> Result<(), String>;
-
-    /// DPI of the active stage.
-    fn dpi(&self) -> (u32, u32) {
-        self.config().active_dpi()
-    }
-    /// DPI of every stage in use.
-    fn dpi_levels(&self) -> Vec<u32> {
-        self.config().levels()
-    }
-    fn dpi_index(&self) -> usize {
-        self.config().active_stage
-    }
-    fn polling(&self) -> u16 {
-        self.config().polling
-    }
 }
 
 pub struct MockDevice {
-    /// Last time we looked for a real receiver.
-    last_probe: std::time::Instant,
     connected: bool,
     battery: u8,
     config: MouseConfig,
@@ -45,7 +35,6 @@ pub struct MockDevice {
 impl MockDevice {
     pub fn new() -> Self {
         Self {
-            last_probe: std::time::Instant::now(),
             connected: true,
             battery: 87,
             config: MouseConfig::default(),
@@ -97,91 +86,291 @@ impl HidBackend for MockDevice {
         self.config = new.clone();
         Ok(())
     }
-    fn download_macro(&mut self, _name: &str, steps: usize) -> Result<(), String> {
-        self.ready()?;
-        if steps == 0 {
-            return Err("macro has no steps".to_owned());
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot read by the UI thread (zero blocking)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceSnapshot {
+    pub name: String,
+    pub firmware: String,
+    pub serial: String,
+    pub connected: bool,
+    pub is_real: bool,
+    pub wireless: bool,
+    pub loaded: bool,
+    pub battery: u8,
+    pub battery_mv: u16,
+    pub config: MouseConfig,
+    pub last_error: Option<String>,
+}
+
+impl DeviceSnapshot {
+    pub fn mock_default() -> Self {
+        let mock = MockDevice::new();
+        Self::from_device(&Device::Mock(mock))
+    }
+
+    fn from_device(dev: &Device) -> Self {
+        Self {
+            name: dev.name().to_owned(),
+            firmware: dev.firmware().to_owned(),
+            serial: dev.serial().to_owned(),
+            connected: dev.connected(),
+            is_real: dev.is_real(),
+            wireless: dev.real().is_some_and(|r| r.wireless()),
+            loaded: dev.loaded(),
+            battery: dev.battery(),
+            battery_mv: dev.real().map_or(0, |r| r.battery_mv()),
+            config: dev.config().clone(),
+            last_error: dev.status_note().map(str::to_owned),
         }
-        Ok(())
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn firmware(&self) -> &str {
+        &self.firmware
+    }
+
+    pub fn serial(&self) -> &str {
+        &self.serial
+    }
+
+    pub fn connected(&self) -> bool {
+        self.connected
+    }
+
+    pub fn is_real(&self) -> bool {
+        self.is_real
+    }
+
+    pub fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    pub fn battery(&self) -> u8 {
+        self.battery
+    }
+
+    pub fn battery_mv(&self) -> u16 {
+        self.battery_mv
+    }
+
+    pub fn config(&self) -> &MouseConfig {
+        &self.config
+    }
+
+    pub fn dpi(&self) -> (u32, u32) {
+        self.config.active_dpi()
+    }
+
+    pub fn dpi_levels(&self) -> Vec<u32> {
+        self.config.levels()
+    }
+
+    pub fn dpi_index(&self) -> usize {
+        self.config.active_stage
+    }
+
+    pub fn polling(&self) -> u16 {
+        self.config.polling
+    }
+
+    pub fn backend_label(&self) -> &'static str {
+        if self.is_real {
+            if self.wireless {
+                "2.4 GHz receiver"
+            } else {
+                "USB cable"
+            }
+        } else {
+            "Simulated (no mouse found)"
+        }
+    }
+
+    pub fn status_note(&self) -> Option<&str> {
+        self.last_error.as_deref()
     }
 }
 
 // ---------------------------------------------------------------------------
-// Backend selection
+// Background worker
 // ---------------------------------------------------------------------------
 
-/// The device the app talks to: the real mouse when one is found, otherwise
-/// the in-process mock.
-pub enum Device {
+enum WorkerCmd {
+    Apply(MouseConfig),
+    SetMockConnected(bool),
+    Shutdown,
+}
+
+pub enum WorkerEvent {
+    Initial {
+        state: DeviceSnapshot,
+    },
+    Snapshot {
+        state: DeviceSnapshot,
+        switched_to_real: bool,
+    },
+    Applied {
+        state: DeviceSnapshot,
+        result: Result<(), String>,
+    },
+}
+
+pub struct DeviceWorker {
+    tx: Sender<WorkerCmd>,
+    rx: Receiver<WorkerEvent>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl DeviceWorker {
+    pub fn spawn(ctx: egui::Context) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, evt_rx) = mpsc::channel();
+        let handle = thread::Builder::new()
+            .name("scorch-hid".to_owned())
+            .spawn(move || worker_loop(ctx, cmd_rx, evt_tx))
+            .ok();
+        Self {
+            tx: cmd_tx,
+            rx: evt_rx,
+            handle,
+        }
+    }
+
+    pub fn apply(&self, config: MouseConfig) {
+        let _ = self.tx.send(WorkerCmd::Apply(config));
+    }
+
+    pub fn set_mock_connected(&self, connected: bool) {
+        let _ = self.tx.send(WorkerCmd::SetMockConnected(connected));
+    }
+
+    pub fn try_recv(&self) -> Option<WorkerEvent> {
+        self.rx.try_recv().ok()
+    }
+}
+
+impl Drop for DeviceWorker {
+    fn drop(&mut self) {
+        let _ = self.tx.send(WorkerCmd::Shutdown);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>) {
+    let mut api = hid_real::new_api().ok();
+    let mut device = match api.as_mut() {
+        Some(api) => match RealDevice::open_with(api) {
+            Ok(real) => Device::Real(real),
+            Err(_) => Device::Mock(MockDevice::new()),
+        },
+        None => Device::Mock(MockDevice::new()),
+    };
+
+    let mut last_sent = DeviceSnapshot::from_device(&device);
+    let _ = evt_tx.send(WorkerEvent::Initial {
+        state: last_sent.clone(),
+    });
+    ctx.request_repaint();
+
+    loop {
+        let wait = if device.is_real() && device.connected() {
+            Duration::from_secs(3)
+        } else {
+            Duration::from_secs(2)
+        };
+
+        match cmd_rx.recv_timeout(wait) {
+            Ok(WorkerCmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+            Ok(WorkerCmd::Apply(config)) => {
+                let result = device.apply(&config);
+                let snap = DeviceSnapshot::from_device(&device);
+                last_sent = snap.clone();
+                let _ = evt_tx.send(WorkerEvent::Applied {
+                    state: snap,
+                    result,
+                });
+                ctx.request_repaint();
+            }
+            Ok(WorkerCmd::SetMockConnected(connected)) => {
+                device.set_connected(connected);
+                let snap = DeviceSnapshot::from_device(&device);
+                if snap != last_sent {
+                    last_sent = snap.clone();
+                    let _ = evt_tx.send(WorkerEvent::Snapshot {
+                        state: snap,
+                        switched_to_real: false,
+                    });
+                    ctx.request_repaint();
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let was_real = device.is_real();
+                if let Some(api) = api.as_mut() {
+                    match &mut device {
+                        Device::Real(real) => real.refresh_with(api),
+                        Device::Mock(_) => {
+                            if let Ok(real) = RealDevice::open_with(api) {
+                                device = Device::Real(real);
+                            }
+                        }
+                    }
+                }
+                let snap = DeviceSnapshot::from_device(&device);
+                let switched = !was_real && device.is_real();
+                if snap != last_sent || switched {
+                    last_sent = snap.clone();
+                    let _ = evt_tx.send(WorkerEvent::Snapshot {
+                        state: snap,
+                        switched_to_real: switched,
+                    });
+                    ctx.request_repaint();
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Internal backend enum (owned by the worker thread)
+// ---------------------------------------------------------------------------
+
+enum Device {
     Mock(MockDevice),
     Real(RealDevice),
 }
 
 impl Device {
-    /// Prefer a connected IGNIX dongle; fall back to the mock.
-    pub fn detect() -> (Self, Option<String>) {
-        match RealDevice::open() {
-            Ok(real) => (Device::Real(real), None),
-            Err(err) => (Device::Mock(MockDevice::new()), Some(err)),
-        }
-    }
-
-    /// True once real settings are known (always for the mock).
-    pub fn loaded(&self) -> bool {
+    fn loaded(&self) -> bool {
         self.real().is_none_or(|r| r.loaded())
     }
 
-    pub fn is_real(&self) -> bool {
+    fn is_real(&self) -> bool {
         matches!(self, Device::Real(_))
     }
 
-    pub fn real(&self) -> Option<&RealDevice> {
+    fn real(&self) -> Option<&RealDevice> {
         match self {
             Device::Real(real) => Some(real),
             Device::Mock(_) => None,
         }
     }
 
-    pub fn backend_label(&self) -> &'static str {
-        match self {
-            Device::Real(r) if r.wireless() => "2.4 GHz receiver",
-            Device::Real(_) => "USB cable",
-            Device::Mock(_) => "Simulated (no mouse found)",
-        }
-    }
-
-    /// Why the device is offline, when the backend knows.
-    pub fn status_note(&self) -> Option<&str> {
+    fn status_note(&self) -> Option<&str> {
         self.real().and_then(|r| r.last_error())
     }
 
-    /// Only the mock can be "unplugged" from the UI.
-    pub fn set_connected(&mut self, connected: bool) {
+    fn set_connected(&mut self, connected: bool) {
         if let Device::Mock(mock) = self {
             mock.set_connected(connected);
-        }
-    }
-
-    /// Re-read the real mouse if it is due. Without one, look for a
-    /// receiver that was plugged in after start and switch to it.
-    /// Returns true when the device was polled or replaced.
-    pub fn poll(&mut self, every: std::time::Duration) -> bool {
-        match self {
-            Device::Real(real) if real.due_for_refresh(every) => {
-                real.refresh();
-                true
-            }
-            Device::Mock(mock) if mock.last_probe.elapsed() >= every => {
-                mock.last_probe = std::time::Instant::now();
-                match RealDevice::open() {
-                    Ok(real) => {
-                        *self = Device::Real(real);
-                        true
-                    }
-                    Err(_) => false,
-                }
-            }
-            _ => false,
         }
     }
 
@@ -221,8 +410,5 @@ impl HidBackend for Device {
     }
     fn apply(&mut self, new: &MouseConfig) -> Result<(), String> {
         self.inner_mut().apply(new)
-    }
-    fn download_macro(&mut self, name: &str, steps: usize) -> Result<(), String> {
-        self.inner_mut().download_macro(name, steps)
     }
 }
