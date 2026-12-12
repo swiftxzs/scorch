@@ -67,8 +67,8 @@ const R_CONTROL: u8 = 6;
 
 pub const INTER: &[u8] = include_bytes!("../assets/Inter.ttf");
 
-/// Top view of the IGNIX F7 Xtreme, straight RGBA with a transparent background.
-const MOUSE_PHOTO: &[u8] = include_bytes!("../assets/f7_xtreme.rgba");
+/// Top view of the VortexSeries IGNIX Xtreme F7 Extreme, compressed PNG.
+const MOUSE_PHOTO_PNG: &[u8] = include_bytes!("../assets/f7_xtreme.png");
 pub const MOUSE_PHOTO_SIZE: [usize; 2] = [294, 520];
 
 /// App logo, 64 px straight RGBA (reused for both window icon and sidebar/about).
@@ -839,6 +839,35 @@ fn cached_texture(
     tex
 }
 
+/// Decode an embedded RGBA PNG once and keep its texture in egui's memory.
+fn cached_png_texture(
+    ctx: &egui::Context,
+    name: &'static str,
+    png_bytes: &[u8],
+) -> egui::TextureHandle {
+    let id = egui::Id::unique(name);
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return tex;
+    }
+    let decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    let image = match decoder.read_info() {
+        Ok(mut reader) => {
+            let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+            match reader.next_frame(&mut buf) {
+                Ok(info) => egui::ColorImage::from_rgba_unmultiplied(
+                    [info.width as usize, info.height as usize],
+                    &buf[..info.buffer_size()],
+                ),
+                Err(_) => egui::ColorImage::new([1, 1], vec![Color32::TRANSPARENT]),
+            }
+        }
+        Err(_) => egui::ColorImage::new([1, 1], vec![Color32::TRANSPARENT]),
+    };
+    let tex = ctx.load_texture(name, image, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
 fn paint_image(ui: &Ui, tex: &egui::TextureHandle, rect: Rect, tint: Color32) {
     ui.painter().image(
         tex.id(),
@@ -854,7 +883,7 @@ pub fn mouse_photo(ui: &mut Ui, height: f32, dim: bool) -> Rect {
     let [w, h] = MOUSE_PHOTO_SIZE;
     let size = vec2(height * w as f32 / h as f32, height);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let tex = cached_texture(ui.ctx(), "f7_xtreme_photo", MOUSE_PHOTO_SIZE, MOUSE_PHOTO);
+    let tex = cached_png_texture(ui.ctx(), "f7_xtreme_photo", MOUSE_PHOTO_PNG);
     let tint = if dim {
         Color32::from_white_alpha(90)
     } else {

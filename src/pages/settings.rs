@@ -125,6 +125,16 @@ fn defaults(app: &mut IgnixApp, ui: &mut egui::Ui) {
         {
             save = true;
         }
+        if ui
+            .checkbox(
+                &mut app.settings.tray_icon,
+                "System tray icon & low-battery alerts (≤ 15%)",
+            )
+            .changed()
+        {
+            app.sync_tray_enabled();
+            save = true;
+        }
         if save {
             app.save_settings();
         }

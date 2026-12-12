@@ -11,6 +11,8 @@ use crate::hid::{DeviceSnapshot, DeviceWorker, WorkerEvent};
 use crate::macros::store::{atomic_write, slug};
 use crate::macros::{MacroDoc, MacroStore, Step, compx, ini};
 use crate::mouse::MouseConfig;
+use crate::profiles::ProfileStore;
+use crate::tray::TrayIcon;
 use crate::{keys, pages, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,6 +111,7 @@ pub(crate) struct Settings {
     pub(crate) confirm_delete: bool,
     pub(crate) default_delay_ms: u32,
     pub(crate) default_hold_ms: u32,
+    pub(crate) tray_icon: bool,
 }
 
 impl Default for Settings {
@@ -117,6 +120,7 @@ impl Default for Settings {
             confirm_delete: true,
             default_delay_ms: 100,
             default_hold_ms: 40,
+            tray_icon: true,
         }
     }
 }
@@ -134,6 +138,8 @@ pub(crate) struct IgnixApp {
     pub(crate) worker: DeviceWorker,
     pub(crate) applying: bool,
     pub(crate) store: MacroStore,
+    pub(crate) profiles: ProfileStore,
+    pub(crate) profile_name_buf: String,
     pub(crate) editor: EditorState,
     pub(crate) settings: Settings,
     /// Settings being edited; `Apply` writes the difference to the mouse.
@@ -143,6 +149,8 @@ pub(crate) struct IgnixApp {
     pub(crate) linked_dpi: bool,
     pub(crate) toast: Option<Toast>,
     pub(crate) confirm: Option<Confirm>,
+    tray: Option<TrayIcon>,
+    low_battery_warned: bool,
     /// Window size checked against the monitor (done once, first frame).
     window_fitted: bool,
     /// Mica backdrop is active: panels are drawn see-through.
@@ -154,7 +162,13 @@ impl IgnixApp {
         theme::install(&cc.egui_ctx);
         let glass = crate::backdrop::apply(cc);
         let store = MacroStore::load_or_seed();
+        let profiles = ProfileStore::load(&store.dir);
         let settings = load_settings(&store.dir);
+        let tray = if settings.tray_icon {
+            TrayIcon::new(theme::LOGO_64)
+        } else {
+            None
+        };
         let device = DeviceSnapshot::connecting();
         let worker = DeviceWorker::spawn(cc.egui_ctx.clone());
         let editor = EditorState {
@@ -185,10 +199,14 @@ impl IgnixApp {
             worker,
             applying: false,
             store,
+            profiles,
+            profile_name_buf: String::new(),
             editor,
             settings,
             toast: None,
             confirm: None,
+            tray,
+            low_battery_warned: false,
             window_fitted: false,
             glass,
         }
@@ -461,6 +479,77 @@ impl IgnixApp {
         self.linked_dpi = s.x == s.y;
     }
 
+    pub(crate) fn save_profile(&mut self) {
+        let name = self.profile_name_buf.trim().to_owned();
+        match self.profiles.save(&name, self.draft.clone()) {
+            Ok(_) => {
+                self.profile_name_buf.clear();
+                self.notify(ToastKind::Ok, format!("Saved profile {name}"));
+            }
+            Err(err) => self.notify(ToastKind::Err, err),
+        }
+    }
+
+    pub(crate) fn apply_profile(&mut self, index: usize) {
+        let Some(profile) = self.profiles.profiles.get(index).cloned() else {
+            return;
+        };
+        self.draft = profile.config;
+        self.select_edit_stage(self.draft.active_stage);
+        if self.device.connected() {
+            self.apply_device();
+        } else {
+            self.notify(
+                ToastKind::Info,
+                format!("Loaded profile {} into draft", profile.name),
+            );
+        }
+    }
+
+    pub(crate) fn delete_profile(&mut self, index: usize) {
+        match self.profiles.delete(index) {
+            Ok(name) => self.notify(ToastKind::Ok, format!("Deleted profile {name}")),
+            Err(err) => self.notify(ToastKind::Err, err),
+        }
+    }
+
+    pub(crate) fn sync_tray_enabled(&mut self) {
+        if self.settings.tray_icon && self.tray.is_none() {
+            self.tray = TrayIcon::new(theme::LOGO_64);
+            self.update_tray();
+        } else if !self.settings.tray_icon && self.tray.is_some() {
+            self.tray = None;
+        }
+    }
+
+    fn update_tray(&mut self) {
+        let Some(tray) = self.tray.as_mut() else {
+            return;
+        };
+        let tip = if self.device.is_real() && self.device.connected() {
+            format!(
+                "Scorch · {}% ({})",
+                self.device.battery().min(100),
+                self.device.backend_label()
+            )
+        } else if self.device.is_real() {
+            "Scorch · Offline".to_owned()
+        } else {
+            "Scorch · Simulated".to_owned()
+        };
+        tray.set_tooltip(&tip);
+
+        if self.device.is_real() && self.device.connected() && self.device.loaded() {
+            let pct = self.device.battery();
+            if pct <= 15 && !self.low_battery_warned {
+                self.low_battery_warned = true;
+                tray.notify_low_battery(pct);
+            } else if pct >= 25 {
+                self.low_battery_warned = false;
+            }
+        }
+    }
+
     /// True when the draft differs from what the mouse holds.
     pub(crate) fn device_modified(&self) -> bool {
         &self.draft != self.device.config()
@@ -639,7 +728,9 @@ impl IgnixApp {
     // -----------------------------------------------------------------------
 
     fn drain_worker(&mut self) {
+        let mut updated = false;
         while let Some(event) = self.worker.try_recv() {
+            updated = true;
             match event {
                 WorkerEvent::Initial { state } => {
                     self.draft = state.config.clone();
@@ -682,6 +773,9 @@ impl IgnixApp {
                     }
                 }
             }
+        }
+        if updated {
+            self.update_tray();
         }
     }
 

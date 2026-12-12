@@ -6,6 +6,8 @@
 //! `value, 0x55 - value`; 4-byte records end in `0x55 - sum(first three)`.
 //! Option values come from the app's `Language/en.json`.
 
+use serde::{Deserialize, Serialize};
+
 /// DPI range of the 3950 sensor, from the vendor `Config.ini`
 /// (`DPIRange = 50,30000,50,30100,42000,100,0x11`): 50-DPI steps up to
 /// `FINE_DPI_MAX`, then 100-DPI steps (step mode `0x11`) up to `MAX_WRITE_DPI`.
@@ -80,7 +82,7 @@ pub const MAX_KEY_RESPONSE_MS: u8 = 15;
 pub const ANGLE_RANGE: std::ops::RangeInclusive<i8> = -30..=30;
 
 /// A button function: `[kind, hi, lo]` as the mouse stores it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct KeyFn(pub [u8; 3]);
 
 /// Functions offered for a button. Values from `en.json` `KeyOptions`.
@@ -127,14 +129,15 @@ impl KeyFn {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Stage {
     pub x: u32,
     pub y: u32,
     pub color: [u8; 3],
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MouseConfig {
     pub polling: u16,
     /// All eight slots; the first `stage_count` are in use.

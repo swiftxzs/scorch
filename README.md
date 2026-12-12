@@ -15,6 +15,7 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 - Shows active DPI, active stage index, polling rate, and report interval in milliseconds.
 - Interactive **DPI Stages** bar chart: click any stage bar to jump straight to editing that stage.
 - **Configuration** summary showing current sensor mode, lift-off distance, motion sync, 20K FPS scanning, sleep timer, and long-distance receiver mode.
+- **Profiles:** save your current mouse configuration as named presets (e.g., *Desktop*, *FPS*) in `%LOCALAPPDATA%\Scorch\profiles\` and switch between them in one click using diffed flash writes.
 
 ### DPI & Sensor
 - **DPI Stages (1–8):** configure how many stages the mouse cycles through (`1` to `8`), pick the active stage, and assign a custom RGB stage colour to each slot.
@@ -59,7 +60,8 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 - *Note:* macros are stored locally on the PC; uploading macros to the mouse's flash is not supported yet.
 
 ### Connectivity, Safety & Desktop Integration
-- **Background HID worker:** all USB HID enumeration, polling, reconnection, and flash writes run on a dedicated thread so the UI never freezes on sleep/wake timeouts.
+- **Background HID worker & USB hotplug:** all USB HID enumeration, polling, reconnection, and flash writes run on a dedicated thread so the UI never freezes on sleep/wake timeouts. A Win32 `WM_DEVICECHANGE` watcher detects USB HID plug/unplug events instantly with zero idle polling when disconnected.
+- **System tray & low-battery alerts:** optional native Windows system tray icon (`Shell_NotifyIconW`) showing live battery % on hover and sending a Windows warning notification when battery drops to 15% or below.
 - **Automatic reconnection:** recovers automatically when the mouse sleeps, wakes, is unplugged, or switches between cable and 2.4 GHz receiver.
 - **Simulated mode:** when no hardware is connected, Scorch runs against an in-process simulated mouse (can be toggled offline/online in Settings) and switches automatically once a real receiver or cable is plugged in.
 - **Diffed & verified flash writes:** validates every field before sending, writes only changed addresses, checks the device echo, and reads every written byte back from flash to confirm.
@@ -71,7 +73,7 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 
 ## Install
 
-Download the `.msi` installer from [Releases](../../releases) and run it (Windows 10 or 11, x64). It installs to `Program Files\Scorch`, creates Start menu and desktop shortcuts, and upgrades earlier versions in place.
+Download either the `.msi` installer (installs to `Program Files\Scorch` with shortcuts and in-place upgrades) or the standalone portable `scorch.exe` from [Releases](../../releases). Requires Windows 10 or 11 (x64).
 
 ---
 
@@ -155,6 +157,9 @@ src/
   app.rs          window, sidebar, toasts, confirmation dialogs, worker event pump
   backdrop.rs     Windows 11 Mica backdrop via dwmapi.dll
   win_hid.rs      pure-Rust Win32 HID transport (hid.dll, setupapi.dll, kernel32.dll)
+  win_hotplug.rs  pure-Rust Win32 WM_DEVICECHANGE USB hotplug listener
+  tray.rs         pure-Rust Win32 system tray icon and low-battery alerts
+  profiles.rs     named mouse configuration profile store
   hid.rs          background HID worker thread, device snapshots, simulated mouse
   hid_real.rs     VortexSeries IGNIX command/flash protocol
   mouse.rs        flash layout, validation, DPI & report-rate encoding

@@ -484,7 +484,9 @@ mod win32 {
             return None;
         }
         let mut path: Vec<u16> = buf[4..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_ne_bytes([c[0], c[1]]))
             .collect();
         if path.last() != Some(&0) {

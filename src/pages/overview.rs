@@ -19,6 +19,8 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 ui.vertical(|ui| {
                     ui.set_width(left);
                     stages(app, ui);
+                    ui.add_space(12.0);
+                    profiles_card(app, ui);
                 });
                 ui.add_space(12.0 - ui.spacing().item_spacing.x);
                 ui.vertical(|ui| {
@@ -217,4 +219,79 @@ fn summary(app: &IgnixApp, ui: &mut egui::Ui) {
         theme::key_value(ui, "Sleep timer", sleep);
         theme::key_value(ui, "Long range", if cfg.long_range { "On" } else { "Off" });
     });
+}
+
+fn profiles_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
+    let mut apply_idx = None;
+    let mut delete_idx = None;
+    let mut save_new = false;
+
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        theme::section(ui, "Profiles");
+        ui.add_space(8.0);
+        if app.profiles.profiles.is_empty() {
+            ui.label(
+                RichText::new("Save your current mouse settings as a preset for one-click switching.")
+                    .size(theme::T_SM)
+                    .color(theme::MUTED),
+            );
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for (i, p) in app.profiles.profiles.iter().enumerate() {
+                    let is_current = &p.config == app.device.config();
+                    let label = format!("{} ({} Hz)", p.name, p.config.polling);
+                    if ui
+                        .add_enabled(
+                            !app.applying,
+                            if is_current {
+                                theme::primary(label)
+                            } else {
+                                theme::ghost(label)
+                            },
+                        )
+                        .clicked()
+                    {
+                        apply_idx = Some(i);
+                    }
+                    if ui
+                        .add(theme::ghost_small("×"))
+                        .on_hover_text(format!("Delete {}", p.name))
+                        .clicked()
+                    {
+                        delete_idx = Some(i);
+                    }
+                }
+            });
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let input_w = (ui.available_width() - 120.0).max(120.0);
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut app.profile_name_buf)
+                    .desired_width(input_w)
+                    .hint_text("Profile name (e.g. Desktop, FPS)"),
+            );
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                save_new = true;
+            }
+            let can_save = app.device.loaded() && !app.profile_name_buf.trim().is_empty();
+            if ui
+                .add_enabled(can_save, theme::ghost("Save preset"))
+                .clicked()
+            {
+                save_new = true;
+            }
+        });
+    });
+
+    if save_new {
+        app.save_profile();
+    }
+    if let Some(i) = apply_idx {
+        app.apply_profile(i);
+    }
+    if let Some(i) = delete_idx {
+        app.delete_profile(i);
+    }
 }

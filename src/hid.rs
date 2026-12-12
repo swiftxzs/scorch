@@ -11,6 +11,7 @@ use eframe::egui;
 
 use crate::hid_real::RealDevice;
 use crate::mouse::MouseConfig;
+use crate::win_hotplug::HotplugWatcher;
 
 pub use crate::mouse::POLLING_RATES;
 
@@ -217,6 +218,7 @@ impl DeviceSnapshot {
 enum WorkerCmd {
     Apply(MouseConfig),
     SetMockConnected(bool),
+    Hotplug,
     Shutdown,
 }
 
@@ -237,6 +239,7 @@ pub enum WorkerEvent {
 pub struct DeviceWorker {
     tx: Sender<WorkerCmd>,
     rx: Receiver<WorkerEvent>,
+    _hotplug: Option<HotplugWatcher>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -244,6 +247,10 @@ impl DeviceWorker {
     pub fn spawn(ctx: egui::Context) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (evt_tx, evt_rx) = mpsc::channel();
+        let hp_tx = cmd_tx.clone();
+        let hotplug = HotplugWatcher::start(move || {
+            let _ = hp_tx.send(WorkerCmd::Hotplug);
+        });
         let handle = thread::Builder::new()
             .name("scorch-hid".to_owned())
             .spawn(move || worker_loop(ctx, cmd_rx, evt_tx))
@@ -251,6 +258,7 @@ impl DeviceWorker {
         Self {
             tx: cmd_tx,
             rx: evt_rx,
+            _hotplug: hotplug,
             handle,
         }
     }
@@ -290,10 +298,15 @@ fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<W
     ctx.request_repaint();
 
     loop {
+        // Connected real mouse polls every 3 s for battery / DPI-button changes.
+        // Sleeping mouse polls every 2 s to detect wake-up.
+        // Unplugged / simulated mode sleeps 30 s and wakes instantly on WM_DEVICECHANGE.
         let wait = if device.is_real() && device.connected() {
             Duration::from_secs(3)
-        } else {
+        } else if device.is_real() {
             Duration::from_secs(2)
+        } else {
+            Duration::from_secs(30)
         };
 
         match cmd_rx.recv_timeout(wait) {
@@ -320,7 +333,7 @@ fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<W
                     ctx.request_repaint();
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {
+            Ok(WorkerCmd::Hotplug) | Err(RecvTimeoutError::Timeout) => {
                 let was_real = device.is_real();
                 match &mut device {
                     Device::Real(real) => real.refresh(),
