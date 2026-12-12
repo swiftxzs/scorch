@@ -4,6 +4,8 @@ Unofficial, 100% pure-Rust Windows settings app for the **VortexSeries IGNIX Xtr
 
 Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or USB cable) using native Win32 HID APIs (`hid.dll`, `setupapi.dll`, `kernel32.dll`) with no C dependencies, no background service, and no telemetry. Only changed settings are written to the mouse's flash memory, and every write is read back and compared before updating the UI.
 
+![Scorch overview](docs/overview.png)
+
 > **Unofficial.** Scorch is an independent project. It is not made, endorsed, or supported by VortexSeries. Settings are written directly to the mouse's flash memory; use at your own risk.
 
 ---
