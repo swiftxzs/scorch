@@ -20,17 +20,16 @@
 
 use std::time::{Duration, Instant};
 
-use hidapi::{HidApi, HidDevice};
-
 use crate::hid::HidBackend;
 use crate::mouse::{self, MouseConfig};
+use crate::win_hid::{self, WinHidDevice};
 
 pub const VID: u16 = 0x3554;
 /// Wireless dongle first, then the wired product id from the vendor config.
 pub const PIDS: [u16; 2] = [0xF517, 0xF515];
 const USAGE_PAGE: u16 = 0xFF02;
 const REPORT_LEN: usize = 17;
-const REPLY_TIMEOUT_MS: i32 = 150;
+const REPLY_TIMEOUT_MS: u32 = 150;
 /// Sends per request when no reply comes back. The vendor DLL also sends up
 /// to three times (`FUN_1000a780`: one try plus two retries, 100 ms each);
 /// every command is idempotent, flash writes included.
@@ -55,7 +54,7 @@ pub const MOUSE_NAME: &str = "VortexSeries IGNIX Xtreme F7 Extreme";
 pub const MANUFACTURER: &str = "VortexSeries";
 
 pub struct RealDevice {
-    dev: HidDevice,
+    dev: WinHidDevice,
     name: String,
     /// Opened through the 2.4 GHz receiver rather than the cable.
     wireless: bool,
@@ -81,15 +80,10 @@ impl RealDevice {
         self.wireless
     }
 
-    /// Find and open the vendor channel of a connected IGNIX dongle or mouse.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Find and open the vendor channel of a connected VortexSeries IGNIX dongle or mouse.
     pub fn open() -> Result<Self, String> {
-        let mut api = new_api()?;
-        Self::open_with(&mut api)
-    }
-
-    pub fn open_with(api: &mut HidApi) -> Result<Self, String> {
-        let (dev, wireless, serial) = find_with(api)?;
+        let (dev, pid, serial) = win_hid::open_first(VID, &PIDS, USAGE_PAGE)?;
+        let wireless = pid == 0xF517;
         let mut device = Self {
             dev,
             name: MOUSE_NAME.to_owned(),
@@ -106,7 +100,7 @@ impl RealDevice {
             lost: false,
             stale: false,
         };
-        device.refresh_with(api);
+        device.refresh();
         Ok(device)
     }
 
@@ -124,16 +118,9 @@ impl RealDevice {
     }
 
     /// Re-read everything from the mouse. Never writes settings.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn refresh(&mut self) {
-        if let Ok(mut api) = new_api() {
-            self.refresh_with(&mut api);
-        }
-    }
-
-    pub fn refresh_with(&mut self, api: &mut HidApi) {
         self.last_refresh = Instant::now();
-        if self.lost && !self.reopen_with(api) {
+        if self.lost && !self.reopen() {
             return;
         }
         match self.read_all() {
@@ -150,11 +137,11 @@ impl RealDevice {
 
     /// Look for the receiver or cable again after the handle failed.
     /// Returns true when a fresh handle is open.
-    fn reopen_with(&mut self, api: &mut HidApi) -> bool {
-        match find_with(api) {
-            Ok((dev, wireless, serial)) => {
+    fn reopen(&mut self) -> bool {
+        match win_hid::open_first(VID, &PIDS, USAGE_PAGE) {
+            Ok((dev, pid, serial)) => {
                 self.dev = dev;
-                self.wireless = wireless;
+                self.wireless = pid == 0xF517;
                 self.serial = serial;
                 self.lost = false;
                 self.stale = true;
@@ -308,31 +295,6 @@ impl RealDevice {
         }
         Ok(None)
     }
-}
-
-/// Create a reusable `HidApi` with global enumeration disabled so we only
-/// inspect our vendor's devices.
-pub fn new_api() -> Result<HidApi, String> {
-    HidApi::disable_device_discovery();
-    HidApi::new().map_err(|e| e.to_string())
-}
-
-/// Open the vendor channel of the first IGNIX receiver or wired mouse.
-/// Returns the handle, whether it is the wireless receiver, and its serial.
-fn find_with(api: &mut HidApi) -> Result<(HidDevice, bool, String), String> {
-    api.reset_devices().map_err(|e| e.to_string())?;
-    api.add_devices(VID, 0).map_err(|e| e.to_string())?;
-    let info = PIDS
-        .iter()
-        .find_map(|pid| {
-            api.device_list().find(|d| {
-                d.vendor_id() == VID && d.product_id() == *pid && d.usage_page() == USAGE_PAGE
-            })
-        })
-        .ok_or_else(|| "no IGNIX dongle or mouse found".to_owned())?;
-    let dev = info.open_device(api).map_err(|e| e.to_string())?;
-    let serial = info.serial_number().unwrap_or("").to_owned();
-    Ok((dev, info.product_id() == 0xF517, serial))
 }
 
 fn checksum(bytes: &[u8]) -> u8 {

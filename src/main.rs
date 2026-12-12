@@ -9,6 +9,7 @@ mod macros;
 mod mouse;
 mod pages;
 mod theme;
+mod win_hid;
 
 fn main() -> eframe::Result<()> {
     app::run()

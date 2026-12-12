@@ -12,7 +12,6 @@ eframe = { version = "0.38.0", default-features = false, features = [
     "clipboard",
 ] }
 egui = { version = "0.38.0", default-features = false }
-hidapi = "2.6.7"
 raw-window-handle = "0.6.2"
 rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }

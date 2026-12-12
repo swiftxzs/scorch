@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use eframe::egui;
 
-use crate::hid_real::{self, RealDevice};
+use crate::hid_real::RealDevice;
 use crate::mouse::MouseConfig;
 
 pub use crate::mouse::POLLING_RATES;
@@ -278,13 +278,9 @@ impl Drop for DeviceWorker {
 }
 
 fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>) {
-    let mut api = hid_real::new_api().ok();
-    let mut device = match api.as_mut() {
-        Some(api) => match RealDevice::open_with(api) {
-            Ok(real) => Device::Real(real),
-            Err(_) => Device::Mock(MockDevice::new()),
-        },
-        None => Device::Mock(MockDevice::new()),
+    let mut device = match RealDevice::open() {
+        Ok(real) => Device::Real(real),
+        Err(_) => Device::Mock(MockDevice::new()),
     };
 
     let mut last_sent = DeviceSnapshot::from_device(&device);
@@ -326,13 +322,11 @@ fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<W
             }
             Err(RecvTimeoutError::Timeout) => {
                 let was_real = device.is_real();
-                if let Some(api) = api.as_mut() {
-                    match &mut device {
-                        Device::Real(real) => real.refresh_with(api),
-                        Device::Mock(_) => {
-                            if let Ok(real) = RealDevice::open_with(api) {
-                                device = Device::Real(real);
-                            }
+                match &mut device {
+                    Device::Real(real) => real.refresh(),
+                    Device::Mock(_) => {
+                        if let Ok(real) = RealDevice::open() {
+                            device = Device::Real(real);
                         }
                     }
                 }
