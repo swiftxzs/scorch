@@ -173,6 +173,10 @@ assets/           window icon, mouse photo, Inter font (OFL)
 installer/        WiX installer definition and build script
 ```
 
+## Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks.
+
 ## License
 
 Scorch is licensed under the [MIT License](LICENSE). The bundled [Inter](https://rsms.me/inter/) font is licensed under the SIL Open Font License 1.1 ([`assets/OFL-Inter.txt`](assets/OFL-Inter.txt)).
