@@ -73,7 +73,10 @@ fn details(app: &mut IgnixApp, ui: &mut egui::Ui) {
         theme::key_value(ui, "Data folder", &app.store.dir.display().to_string());
         ui.add_space(8.0);
         let data_path = app.store.dir.display().to_string();
-        if ui.add(theme::ghost_small("Copy data folder path")).clicked() {
+        if ui
+            .add(theme::ghost_small("Copy data folder path"))
+            .clicked()
+        {
             ui.ctx().copy_text(data_path);
             app.notify(ToastKind::Info, "Data folder path copied");
         }

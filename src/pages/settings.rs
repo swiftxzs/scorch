@@ -16,7 +16,7 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 storage(app, &mut columns[0]);
                 columns[0].add_space(12.0);
                 defaults(app, &mut columns[0]);
-                if !app.store.warnings.is_empty() {
+                if !app.store.warnings.is_empty() || !app.profiles.warnings.is_empty() {
                     columns[0].add_space(12.0);
                     warnings(app, &mut columns[0]);
                 }
@@ -50,6 +50,7 @@ fn storage(app: &mut IgnixApp, ui: &mut egui::Ui) {
             if ui.add(theme::ghost_small("Reload")).clicked() {
                 app.save_dirty();
                 app.store.reload();
+                app.profiles.reload();
                 if app.store.macros.is_empty() {
                     app.editor.selected_macro = 0;
                     app.editor.selected_step = None;
@@ -62,18 +63,21 @@ fn storage(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     app.editor.rename_buf = mac.name.clone();
                 }
                 app.editor.dirty = false;
-                if app.store.warnings.is_empty() {
+                let total_warnings = app.store.warnings.len() + app.profiles.warnings.len();
+                if total_warnings == 0 {
                     app.notify(
                         ToastKind::Ok,
-                        format!("Reloaded {} macros", app.store.macros.len()),
+                        format!(
+                            "Reloaded {} macros and {} profiles",
+                            app.store.macros.len(),
+                            app.profiles.profiles.len()
+                        ),
                     );
                 } else {
                     app.notify(
                         ToastKind::Err,
                         format!(
-                            "Reloaded {} macros with {} warning(s)",
-                            app.store.macros.len(),
-                            app.store.warnings.len()
+                            "Reloaded with {total_warnings} warning(s) — see Load warnings below."
                         ),
                     );
                 }
@@ -92,7 +96,11 @@ fn defaults(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         let mut save = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("New delay").size(theme::T_SM).color(theme::MUTED));
+            ui.label(
+                RichText::new("New delay")
+                    .size(theme::T_SM)
+                    .color(theme::MUTED),
+            );
             let resp = ui.add(
                 egui::DragValue::new(&mut app.settings.default_delay_ms)
                     .range(1..=600_000)
@@ -120,7 +128,10 @@ fn defaults(app: &mut IgnixApp, ui: &mut egui::Ui) {
             }
         });
         if ui
-            .checkbox(&mut app.settings.confirm_delete, "Confirm before deleting a macro")
+            .checkbox(
+                &mut app.settings.confirm_delete,
+                "Confirm before deleting a macro",
+            )
             .changed()
         {
             save = true;
@@ -128,7 +139,7 @@ fn defaults(app: &mut IgnixApp, ui: &mut egui::Ui) {
         if ui
             .checkbox(
                 &mut app.settings.tray_icon,
-                "System tray icon & low-battery alerts (≤ 15%)",
+                "System tray icon & wireless low-battery alerts (≤ 15%)",
             )
             .changed()
         {
@@ -165,27 +176,28 @@ fn device_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
         theme::key_value(ui, "Model", app.device.name());
         theme::key_value(ui, "Firmware", app.device.firmware());
         theme::key_value(ui, "Serial", app.device.serial());
-        theme::key_value(ui, "Battery", &format!("{}%", app.device.battery()));
+        let battery_text = if app.device.connected() {
+            format!("{}%", app.device.battery().min(100))
+        } else {
+            "—".to_owned()
+        };
+        theme::key_value(ui, "Battery", &battery_text);
         theme::key_value(ui, "Connection", app.device.backend_label());
     });
 }
 
 fn warnings(app: &mut IgnixApp, ui: &mut egui::Ui) {
+    let total = app.store.warnings.len() + app.profiles.warnings.len();
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             theme::section(ui, "Load warnings");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                theme::badge(
-                    ui,
-                    &app.store.warnings.len().to_string(),
-                    theme::RED,
-                    theme::RED_DIM,
-                );
+                theme::badge(ui, &total.to_string(), theme::RED, theme::RED_DIM);
             });
         });
         ui.add_space(6.0);
-        for warning in &app.store.warnings {
+        for warning in app.store.warnings.iter().chain(&app.profiles.warnings) {
             ui.label(
                 RichText::new(format!("· {warning}"))
                     .size(theme::T_XS)

@@ -8,6 +8,7 @@ use eframe::egui::{
 use serde::{Deserialize, Serialize};
 
 use crate::hid::{DeviceSnapshot, DeviceWorker, WorkerEvent};
+use crate::macros::model::MAX_STEPS;
 use crate::macros::store::{atomic_write, slug};
 use crate::macros::{MacroDoc, MacroStore, Step, compx, ini};
 use crate::mouse::MouseConfig;
@@ -364,6 +365,13 @@ impl IgnixApp {
         let Some(mac) = self.store.macros.get_mut(index) else {
             return;
         };
+        if mac.steps.len() >= MAX_STEPS {
+            self.notify(
+                ToastKind::Err,
+                format!("Macro reached the {MAX_STEPS}-step limit."),
+            );
+            return;
+        }
         let at = self
             .editor
             .selected_step
@@ -392,6 +400,13 @@ impl IgnixApp {
         let Some(mac) = self.store.macros.get_mut(macro_index) else {
             return;
         };
+        if mac.steps.len() >= MAX_STEPS {
+            self.notify(
+                ToastKind::Err,
+                format!("Macro reached the {MAX_STEPS}-step limit."),
+            );
+            return;
+        }
         if let Some(step) = mac.steps.get(index).cloned() {
             let at = index + 1;
             mac.steps.insert(at, step);
@@ -480,17 +495,27 @@ impl IgnixApp {
     }
 
     pub(crate) fn save_profile(&mut self) {
+        if !self.device.loaded() {
+            self.notify(
+                ToastKind::Err,
+                "Connect and wake the mouse before saving a profile.",
+            );
+            return;
+        }
         let name = self.profile_name_buf.trim().to_owned();
-        match self.profiles.save(&name, self.draft.clone()) {
+        match self.profiles.save(&name, self.device.config().clone()) {
             Ok(_) => {
                 self.profile_name_buf.clear();
                 self.notify(ToastKind::Ok, format!("Saved profile {name}"));
             }
-            Err(err) => self.notify(ToastKind::Err, err),
+            Err(err) => self.notify(ToastKind::Err, format!("Could not save profile: {err}")),
         }
     }
 
     pub(crate) fn apply_profile(&mut self, index: usize) {
+        if self.applying {
+            return;
+        }
         let Some(profile) = self.profiles.profiles.get(index).cloned() else {
             return;
         };
@@ -501,7 +526,10 @@ impl IgnixApp {
         } else {
             self.notify(
                 ToastKind::Info,
-                format!("Loaded profile {} into draft", profile.name),
+                format!(
+                    "Loaded profile {} into draft — connect the mouse to apply.",
+                    profile.name
+                ),
             );
         }
     }
@@ -539,7 +567,10 @@ impl IgnixApp {
         };
         tray.set_tooltip(&tip);
 
-        if self.device.is_real() && self.device.connected() && self.device.loaded() {
+        // Only warn about low battery when running wirelessly on battery power.
+        if !self.device.wireless {
+            self.low_battery_warned = false;
+        } else if self.device.is_real() && self.device.connected() && self.device.loaded() {
             let pct = self.device.battery();
             if pct <= 15 && !self.low_battery_warned {
                 self.low_battery_warned = true;
@@ -679,7 +710,14 @@ impl IgnixApp {
         else {
             return;
         };
-        match std::fs::write(&path, compx::write(&mac)) {
+        let bytes = match compx::write(&mac) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                self.notify(ToastKind::Err, format!("Export failed: {err}"));
+                return;
+            }
+        };
+        match std::fs::write(&path, bytes) {
             Ok(()) => self.notify(ToastKind::Ok, format!("Exported {}", path.display())),
             Err(err) => self.notify(ToastKind::Err, format!("Export failed: {err}")),
         }
@@ -755,21 +793,32 @@ impl IgnixApp {
                             self.draft.polling = state.config.polling;
                         }
                     }
-                    self.edit_stage = self.edit_stage.min(self.draft.stage_count.max(1) - 1);
+                    self.select_edit_stage(self.edit_stage);
                     if switched_to_real {
-                        self.notify(ToastKind::Ok, "Mouse receiver connected");
+                        self.notify(
+                            ToastKind::Ok,
+                            format!("Connected via {}", state.backend_label()),
+                        );
                     }
                     self.device = state;
                 }
                 WorkerEvent::Applied { state, result } => {
                     self.applying = false;
                     self.device = state;
-                    // Show what the mouse actually holds now, also after a failure.
-                    self.draft = self.device.config.clone();
-                    self.edit_stage = self.edit_stage.min(self.draft.stage_count.max(1) - 1);
                     match result {
-                        Ok(()) => self.notify(ToastKind::Ok, "Settings saved to mouse"),
-                        Err(err) => self.notify(ToastKind::Err, format!("Not saved: {err}")),
+                        Ok(()) => {
+                            self.draft = self.device.config.clone();
+                            self.select_edit_stage(self.edit_stage);
+                            self.notify(ToastKind::Ok, "Settings saved to mouse");
+                        }
+                        Err(err) => {
+                            // Keep the user's unsaved edits so they can fix or retry.
+                            self.select_edit_stage(self.edit_stage);
+                            self.notify(
+                                ToastKind::Err,
+                                format!("Could not save settings: {err}. Your edits were kept."),
+                            );
+                        }
                     }
                 }
             }
@@ -966,7 +1015,9 @@ impl IgnixApp {
                     {
                         action = Some(confirm.kind);
                     }
-                    if ui.add(theme::ghost("Cancel")).clicked() {
+                    if ui.add(theme::ghost("Cancel")).clicked()
+                        || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                    {
                         action = None;
                         cancelled = true;
                     }

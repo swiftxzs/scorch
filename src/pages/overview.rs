@@ -1,7 +1,7 @@
 use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::app::{IgnixApp, Page};
-use crate::mouse::{LOD_OPTIONS, SENSOR_MODES, SLEEP_TIMES};
+use crate::mouse::{LOD_OPTIONS, SLEEP_TIMES, sensor_mode_label};
 use crate::theme;
 
 pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
@@ -132,7 +132,7 @@ fn hero(app: &mut IgnixApp, ui: &mut egui::Ui) {
                         },
                     );
                     ui.vertical(|ui| {
-                        let battery = (connected || !real).then(|| app.device.battery().min(100));
+                        let battery = connected.then(|| app.device.battery().min(100));
                         theme::metric(
                             ui,
                             "Battery",
@@ -165,11 +165,11 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         let levels = app.device.dpi_levels();
         if !app.device.loaded() || levels.is_empty() {
-            ui.label(
-                RichText::new("Wake the mouse to read its DPI stages.")
-                    .size(theme::T_SM)
-                    .color(theme::MUTED),
-            );
+            let msg = app
+                .device
+                .status_note()
+                .unwrap_or("Wake the mouse to read its DPI stages.");
+            ui.label(RichText::new(msg).size(theme::T_SM).color(theme::MUTED));
         } else {
             let stages: Vec<(u32, [u8; 3])> = app.device.config().stages[..levels.len()]
                 .iter()
@@ -199,10 +199,7 @@ fn summary(app: &IgnixApp, ui: &mut egui::Ui) {
             return;
         }
         let cfg = app.device.config();
-        let mode = SENSOR_MODES
-            .iter()
-            .find(|(_, v)| *v == cfg.sensor_mode)
-            .map_or("Custom", |(l, _)| *l);
+        let mode = sensor_mode_label(cfg.sensor_mode);
         let lod = LOD_OPTIONS
             .iter()
             .find(|(_, v)| *v == cfg.lod)
@@ -214,10 +211,22 @@ fn summary(app: &IgnixApp, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.y = 7.0;
         theme::key_value(ui, "Sensor mode", mode);
         theme::key_value(ui, "Lift-off distance", lod);
-        theme::key_value(ui, "Motion sync", if cfg.motion_sync { "On" } else { "Off" });
-        theme::key_value(ui, "20K FPS scan", if cfg.fps_20k { "On" } else { "Off" });
+        theme::key_value(
+            ui,
+            "Motion sync",
+            if cfg.motion_sync { "On" } else { "Off" },
+        );
+        theme::key_value(
+            ui,
+            "20K FPS scanning",
+            if cfg.fps_20k { "On" } else { "Off" },
+        );
         theme::key_value(ui, "Sleep timer", sleep);
-        theme::key_value(ui, "Long range", if cfg.long_range { "On" } else { "Off" });
+        theme::key_value(
+            ui,
+            "Long-distance mode",
+            if cfg.long_range { "On" } else { "Off" },
+        );
     });
 }
 
@@ -232,9 +241,11 @@ fn profiles_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         if app.profiles.profiles.is_empty() {
             ui.label(
-                RichText::new("Save your current mouse settings as a preset for one-click switching.")
-                    .size(theme::T_SM)
-                    .color(theme::MUTED),
+                RichText::new(
+                    "Save your current mouse settings as a preset for one-click switching.",
+                )
+                .size(theme::T_SM)
+                .color(theme::MUTED),
             );
         } else {
             ui.horizontal_wrapped(|ui| {
@@ -255,8 +266,8 @@ fn profiles_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
                         apply_idx = Some(i);
                     }
                     if ui
-                        .add(theme::ghost_small("×"))
-                        .on_hover_text(format!("Delete {}", p.name))
+                        .add_enabled(!app.applying, theme::ghost_small("×"))
+                        .on_hover_text(format!("Delete preset {}", p.name))
                         .clicked()
                     {
                         delete_idx = Some(i);
@@ -265,17 +276,19 @@ fn profiles_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
             });
         }
         ui.add_space(10.0);
+        let loaded = app.device.loaded();
+        let can_save = loaded && !app.applying && !app.profile_name_buf.trim().is_empty();
         ui.horizontal(|ui| {
             let input_w = (ui.available_width() - 120.0).max(120.0);
-            let resp = ui.add(
+            let resp = ui.add_enabled(
+                loaded && !app.applying,
                 egui::TextEdit::singleline(&mut app.profile_name_buf)
                     .desired_width(input_w)
                     .hint_text("Profile name (e.g. Desktop, FPS)"),
             );
-            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            if can_save && resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 save_new = true;
             }
-            let can_save = app.device.loaded() && !app.profile_name_buf.trim().is_empty();
             if ui
                 .add_enabled(can_save, theme::ghost("Save preset"))
                 .clicked()
@@ -283,6 +296,23 @@ fn profiles_card(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 save_new = true;
             }
         });
+        if !loaded {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Connect and wake the mouse to save a preset.")
+                    .size(theme::T_XS)
+                    .color(theme::FAINT),
+            );
+        } else if app.device_modified() {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "Unapplied edits exist; saving stores the mouse's current active settings.",
+                )
+                .size(theme::T_XS)
+                .color(theme::FAINT),
+            );
+        }
     });
 
     if save_new {

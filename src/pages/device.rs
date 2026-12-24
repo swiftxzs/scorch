@@ -5,7 +5,8 @@ use eframe::egui::{self, Align, Layout, RichText};
 use crate::app::IgnixApp;
 use crate::hid::POLLING_RATES;
 use crate::mouse::{
-    DPI_SLOTS, FINE_DPI_MAX, LOD_OPTIONS, MAX_WRITE_DPI, PERFORMANCE_TIMES, SENSOR_MODES, round_dpi,
+    DPI_SLOTS, FINE_DPI_MAX, LOD_OPTIONS, MAX_WRITE_DPI, PERFORMANCE_TIMES, SENSOR_MODES,
+    round_dpi, sensor_mode_label,
 };
 use crate::theme;
 
@@ -19,10 +20,16 @@ pub fn header_actions(app: &mut IgnixApp, ui: &mut egui::Ui) {
     } else {
         "Apply to mouse"
     };
-    let apply = ui.add_enabled(
-        modified && app.device.connected() && !app.applying,
-        theme::primary(label),
-    );
+    let can_apply = modified && app.device.connected() && !app.applying;
+    let apply = ui
+        .add_enabled(can_apply, theme::primary(label))
+        .on_disabled_hover_text(if app.applying {
+            "Writing settings to the mouse…"
+        } else if !app.device.connected() {
+            "Connect and wake the mouse to apply settings."
+        } else {
+            "No unapplied changes."
+        });
     if apply.clicked() {
         app.apply_device();
     }
@@ -40,6 +47,21 @@ pub fn waiting_for_mouse(app: &IgnixApp, ui: &mut egui::Ui) -> bool {
     if app.device.loaded() {
         return false;
     }
+    let note = app.device.status_note();
+    let (heading, body) = match note {
+        Some(n) if n.contains("Connecting") => (
+            "Connecting to mouse…",
+            "Reading settings from the receiver or USB cable.",
+        ),
+        Some(n) if n.contains("unplugged") => (
+            "Receiver or cable unplugged",
+            "Plug in the 2.4 GHz receiver or USB cable. Settings will load automatically.",
+        ),
+        _ => (
+            "Waiting for the mouse",
+            "Move the mouse or click a button to wake it. Settings will load automatically.",
+        ),
+    };
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.vertical_centered(|ui| {
@@ -47,18 +69,12 @@ pub fn waiting_for_mouse(app: &IgnixApp, ui: &mut egui::Ui) -> bool {
             theme::mouse_photo(ui, 220.0, true);
             ui.add_space(14.0);
             ui.label(
-                RichText::new("Waiting for the mouse")
+                RichText::new(heading)
                     .size(theme::T_SUB)
                     .color(theme::TEXT)
                     .strong(),
             );
-            ui.label(
-                RichText::new(
-                    "Move it or click a button and its settings will load here automatically.",
-                )
-                .size(theme::T_SM)
-                .color(theme::MUTED),
-            );
+            ui.label(RichText::new(body).size(theme::T_SM).color(theme::MUTED));
             ui.add_space(16.0);
         });
     });
@@ -74,22 +90,24 @@ pub fn show_dpi(app: &mut IgnixApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            stages(app, ui);
-            ui.add_space(12.0);
-            let total = ui.available_width();
-            let left = ((total - 12.0) * 0.52).max(330.0);
-            let right = (total - left - 12.0).max(300.0);
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(left);
-                    stage_editor(app, ui);
-                });
-                ui.add_space(12.0 - ui.spacing().item_spacing.x);
-                ui.vertical(|ui| {
-                    ui.set_width(right);
-                    polling(app, ui);
-                    ui.add_space(12.0);
-                    sensor(app, ui);
+            ui.add_enabled_ui(!app.applying, |ui| {
+                stages(app, ui);
+                ui.add_space(12.0);
+                let total = ui.available_width();
+                let left = ((total - 12.0) * 0.52).max(330.0);
+                let right = (total - left - 12.0).max(300.0);
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(left);
+                        stage_editor(app, ui);
+                    });
+                    ui.add_space(12.0 - ui.spacing().item_spacing.x);
+                    ui.vertical(|ui| {
+                        ui.set_width(right);
+                        polling(app, ui);
+                        ui.add_space(12.0);
+                        sensor(app, ui);
+                    });
                 });
             });
             ui.add_space(18.0);
@@ -108,7 +126,7 @@ fn stages(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     {
                         app.draft.stage_count = n;
                         app.draft.active_stage = app.draft.active_stage.min(n - 1);
-                        app.edit_stage = app.edit_stage.min(n - 1);
+                        app.select_edit_stage(app.edit_stage);
                     }
                 }
                 ui.label(RichText::new("Count").size(theme::T_SM).color(theme::MUTED));
@@ -167,7 +185,7 @@ fn stage_editor(app: &mut IgnixApp, ui: &mut egui::Ui) {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.color_edit_button_srgb(&mut stage.color);
-                ui.label(RichText::new("Colour").size(theme::T_SM).color(theme::MUTED));
+                ui.label(RichText::new("Color").size(theme::T_SM).color(theme::MUTED));
             });
         });
         ui.add_space(8.0);
@@ -294,10 +312,19 @@ fn sensor(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         theme::setting_row(
             ui,
-            "Mode",
+            "Sensor mode",
             "HP tracks better and uses more power. Wired always uses Corded mode.",
             |ui| {
-                theme::choice(ui, "sensor_mode", &mut d.sensor_mode, &SENSOR_MODES, 150.0);
+                egui::ComboBox::from_id_salt("sensor_mode")
+                    .selected_text(sensor_mode_label(d.sensor_mode))
+                    .width(155.0)
+                    .show_ui(ui, |ui| {
+                        for (label, v) in SENSOR_MODES {
+                            if ui.selectable_label(d.sensor_mode == v, label).clicked() {
+                                d.sensor_mode = v;
+                            }
+                        }
+                    });
             },
         );
         theme::setting_row(

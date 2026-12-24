@@ -31,8 +31,10 @@ pub const BORDER: Color32 = Color32::from_rgb(0x2e, 0x34, 0x3f);
 pub const BORDER_SOFT: Color32 = Color32::from_rgb(0x23, 0x28, 0x31);
 pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xed);
 pub const MID: Color32 = Color32::from_rgb(0xb4, 0xba, 0xc4);
-pub const MUTED: Color32 = Color32::from_rgb(0x8a, 0x91, 0x9c);
-pub const FAINT: Color32 = Color32::from_rgb(0x5e, 0x65, 0x72);
+/// Secondary labels — >= 6.3:1 on CARD.
+pub const MUTED: Color32 = Color32::from_rgb(0x98, 0xa0, 0xad);
+/// Supporting metadata — >= 4.7:1 on CARD (WCAG AA).
+pub const FAINT: Color32 = Color32::from_rgb(0x80, 0x88, 0x96);
 
 /// Warm ember accent matching the Scorch brand and red F7 Xtreme hardware.
 pub const ACCENT: Color32 = Color32::from_rgb(0xee, 0x63, 0x52);
@@ -104,11 +106,17 @@ pub fn install(ctx: &egui::Context) {
         .entry(FontFamily::Proportional)
         .or_default()
         .push("inter".to_owned());
-    fonts
-        .families
-        .entry(FontFamily::Monospace)
-        .or_default()
-        .push("inter".to_owned());
+
+    let mono_family = fonts.families.entry(FontFamily::Monospace).or_default();
+    if let Some(mono_bytes) = load_system_monospace() {
+        fonts.font_data.insert(
+            "sys_mono".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(mono_bytes)),
+        );
+        mono_family.push("sys_mono".to_owned());
+    }
+    // Inter stays as fallback so typographic symbols (−, ·, °, ×) always render.
+    mono_family.push("inter".to_owned());
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.global_style()).clone();
@@ -511,7 +519,9 @@ pub fn stage_strip(
         let bar = Rect::from_min_size(pos2(x, rect.top() + plot_h - h), vec2(bar_w, h));
         let hit = Rect::from_min_max(pos2(x, rect.top()), pos2(x + bar_w, rect.bottom()));
         let resp = ui.interact(hit, ui.make_persistent_id(("stage", i)), Sense::click());
-        let hover = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.1);
+        let hover = ui
+            .ctx()
+            .animate_bool_with_time(resp.id, resp.hovered(), 0.1);
         let is_active = i == active;
         let is_selected = selected == Some(i);
         let stage_color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
@@ -635,20 +645,15 @@ pub fn choice<T: PartialEq + Copy>(
     changed
 }
 
-/// Selection marker shared by list rows: raised surface, accent edge.
+/// Selection marker shared by list rows: subtle tinted surface and full border.
 fn row_background(painter: &Painter, rect: Rect, selected: bool, hover: f32) {
     if selected {
         painter.rect(
             rect,
             CornerRadius::same(R_CONTROL),
-            CARD_HOVER,
-            Stroke::new(1.0, BORDER),
+            CARD_HOVER.lerp_to_gamma(ACCENT_SOFT, 0.35),
+            Stroke::new(1.0, ACCENT.gamma_multiply(0.7)),
             egui::StrokeKind::Inside,
-        );
-        painter.rect_filled(
-            Rect::from_min_size(rect.min + vec2(0.0, 10.0), vec2(2.0, rect.height() - 20.0)),
-            CornerRadius::same(1),
-            ACCENT,
         );
     } else if hover > 0.0 {
         painter.rect_filled(
@@ -891,6 +896,28 @@ pub fn mouse_photo(ui: &mut Ui, height: f32, dim: bool) -> Rect {
     };
     paint_image(ui, &tex, rect, tint);
     rect
+}
+
+/// Load a genuine Windows monospace font at runtime for tabular technical
+/// figures without adding embedded font bloat. Falls back to Inter if absent.
+fn load_system_monospace() -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        let fonts_dir = root.join("Fonts");
+        for name in ["CascadiaMono.ttf", "consola.ttf", "lucon.ttf"] {
+            if let Ok(bytes) = std::fs::read(fonts_dir.join(name)) {
+                return Some(bytes);
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 /// The Scorch logo, `size` points square.

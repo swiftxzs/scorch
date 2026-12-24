@@ -35,23 +35,25 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let total = ui.available_width();
-            let left = 270.0;
-            let right = (total - left - 12.0).max(340.0);
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(left);
-                    theme::card().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        mouse_diagram(ui);
+            ui.add_enabled_ui(!app.applying, |ui| {
+                let total = ui.available_width();
+                let left = 270.0;
+                let right = (total - left - 12.0).max(340.0);
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(left);
+                        theme::card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            mouse_diagram(ui);
+                        });
                     });
-                });
-                ui.add_space(12.0 - ui.spacing().item_spacing.x);
-                ui.vertical(|ui| {
-                    ui.set_width(right);
-                    assignments(app, ui);
-                    ui.add_space(12.0);
-                    response_time(app, ui);
+                    ui.add_space(12.0 - ui.spacing().item_spacing.x);
+                    ui.vertical(|ui| {
+                        ui.set_width(right);
+                        assignments(app, ui);
+                        ui.add_space(12.0);
+                        response_time(app, ui);
+                    });
                 });
             });
             ui.add_space(18.0);
@@ -102,7 +104,7 @@ fn assignments(app: &mut IgnixApp, ui: &mut egui::Ui) {
         }
         if !app.draft.buttons.contains(&LEFT_CLICK) {
             ui.label(
-                RichText::new("One button must stay Left click.")
+                RichText::new("Assign at least one button to Left click before applying.")
                     .size(theme::T_SM)
                     .color(theme::RED),
             );

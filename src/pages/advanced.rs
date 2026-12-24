@@ -16,29 +16,37 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            theme::card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                theme::section(ui, "Power & wireless");
-                ui.add_space(8.0);
-                theme::setting_row(
-                    ui,
-                    "Mouse sleep time",
-                    "After this long without movement the mouse sleeps and its lights turn off.",
-                    |ui| {
-                        theme::choice(ui, "sleep_time", &mut app.draft.sleep_time, &SLEEP_TIMES, 90.0);
-                    },
-                );
-                theme::setting_row(
-                    ui,
-                    "Long distance mode",
-                    "Stronger signal and interference resistance at range. Shortens battery life.",
-                    |ui| {
-                        theme::toggle(ui, &mut app.draft.long_range);
-                    },
-                );
+            ui.add_enabled_ui(!app.applying, |ui| {
+                theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    theme::section(ui, "Power & wireless");
+                    ui.add_space(8.0);
+                    theme::setting_row(
+                        ui,
+                        "Sleep timer",
+                        "Idle time before the mouse sleeps and turns off its LEDs.",
+                        |ui| {
+                            theme::choice(
+                                ui,
+                                "sleep_time",
+                                &mut app.draft.sleep_time,
+                                &SLEEP_TIMES,
+                                90.0,
+                            );
+                        },
+                    );
+                    theme::setting_row(
+                        ui,
+                        "Long-distance mode",
+                        "Stronger signal and interference resistance at range. Shortens battery life.",
+                        |ui| {
+                            theme::toggle(ui, &mut app.draft.long_range);
+                        },
+                    );
+                });
+                ui.add_space(12.0);
+                angle(app, ui);
             });
-            ui.add_space(12.0);
-            angle(app, ui);
             ui.add_space(18.0);
         });
 }
@@ -75,16 +83,20 @@ fn angle(app: &mut IgnixApp, ui: &mut egui::Ui) {
                     },
                     theme::T_HERO,
                 ));
-                ui.spacing_mut().slider_width = (ui.available_width() - 20.0).clamp(160.0, 420.0);
+                let slider_w = (ui.available_width() - 20.0).clamp(160.0, 420.0);
+                ui.spacing_mut().slider_width = slider_w;
                 ui.add(
                     egui::Slider::new(&mut app.draft.angle, ANGLE_RANGE)
                         .show_value(false)
                         .step_by(1.0),
                 );
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("−30°").size(theme::T_XS).color(theme::FAINT));
-                    ui.add_space(ui.spacing().slider_width - 60.0);
-                    ui.label(RichText::new("+30°").size(theme::T_XS).color(theme::FAINT));
+                ui.allocate_ui(vec2(slider_w, 16.0), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("−30°").size(theme::T_XS).color(theme::FAINT));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new("+30°").size(theme::T_XS).color(theme::FAINT));
+                        });
+                    });
                 });
             });
         });

@@ -5,6 +5,7 @@ use eframe::egui::{
 use crate::app::IgnixApp;
 use crate::keys::{self, KeyGroup};
 use crate::macros::HeaderMode;
+use crate::macros::model::MAX_STEPS;
 use crate::theme;
 
 pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
@@ -44,7 +45,7 @@ pub fn show(app: &mut IgnixApp, ui: &mut egui::Ui) {
         });
         ui.add_space(12.0);
         ui.allocate_ui_with_layout(vec2(right, body_h), Layout::top_down(Align::Min), |ui| {
-            inspector(app, ui, body_h);
+            inspector(app, ui, body_h, right);
         });
     });
 }
@@ -130,7 +131,7 @@ fn macro_list(app: &mut IgnixApp, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         let width = ui.available_width();
         if ui
-            .add_sized([width, 34.0], theme::primary("+ New macro"))
+            .add_sized([width, 32.0], theme::primary("+ New macro"))
             .clicked()
         {
             create = true;
@@ -212,18 +213,27 @@ fn step_list(app: &mut IgnixApp, ui: &mut egui::Ui) {
 
         let has_step = app.editor.selected_step.is_some();
         let selected = app.editor.selected_step.unwrap_or(0);
+        let can_add = step_count < MAX_STEPS;
         let can_up = has_step && selected > 0;
         let can_down = has_step && selected + 1 < step_count;
 
         ui.horizontal_wrapped(|ui| {
-            if ui.add(theme::ghost_small("+ Delay")).clicked() {
+            if ui
+                .add_enabled(can_add, theme::ghost_small("+ Delay"))
+                .on_disabled_hover_text(format!("Maximum of {MAX_STEPS} steps reached."))
+                .clicked()
+            {
                 app.add_delay();
             }
-            if ui.add(theme::ghost_small("+ Key")).clicked() {
+            if ui
+                .add_enabled(can_add, theme::ghost_small("+ Key"))
+                .on_disabled_hover_text(format!("Maximum of {MAX_STEPS} steps reached."))
+                .clicked()
+            {
                 app.add_key();
             }
             if ui
-                .add_enabled(has_step, theme::ghost_small("Duplicate"))
+                .add_enabled(has_step && can_add, theme::ghost_small("Duplicate"))
                 .clicked()
             {
                 app.duplicate_step();
@@ -269,37 +279,41 @@ fn step_list(app: &mut IgnixApp, ui: &mut egui::Ui) {
                 },
             );
         } else {
-            ScrollArea::vertical()
-                .id_salt("step_list")
-                .max_height(list_h)
-                .auto_shrink([false, false])
-                .show_rows(ui, 48.0, step_count, |ui, row_range| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    if let Some(mac) = app.store.macros.get(macro_index) {
-                        for index in row_range {
-                            let Some(step) = mac.steps.get(index) else {
-                                continue;
-                            };
-                            let is_selected = selected_step == Some(index);
-                            let action = step.action();
-                            let detail = step.detail();
-                            let time = step.time_label();
-                            if theme::step_row(
-                                ui,
-                                index,
-                                step.is_delay(),
-                                &action,
-                                &detail,
-                                &time,
-                                is_selected,
-                            )
-                            .clicked()
-                            {
-                                select_step = Some(index);
+            // Set item_spacing.y BEFORE show_rows so virtualized row stride matches
+            // the rendered row spacing accurately across large macros.
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ScrollArea::vertical()
+                    .id_salt("step_list")
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
+                    .show_rows(ui, 48.0, step_count, |ui, row_range| {
+                        if let Some(mac) = app.store.macros.get(macro_index) {
+                            for index in row_range {
+                                let Some(step) = mac.steps.get(index) else {
+                                    continue;
+                                };
+                                let is_selected = selected_step == Some(index);
+                                let action = step.action();
+                                let detail = step.detail();
+                                let time = step.time_label();
+                                if theme::step_row(
+                                    ui,
+                                    index,
+                                    step.is_delay(),
+                                    &action,
+                                    &detail,
+                                    &time,
+                                    is_selected,
+                                )
+                                .clicked()
+                                {
+                                    select_step = Some(index);
+                                }
                             }
                         }
-                    }
-                });
+                    });
+            });
         }
 
         ui.add_space(4.0);
@@ -365,11 +379,12 @@ fn table_header(ui: &mut egui::Ui) {
 // Right column
 // ---------------------------------------------------------------------------
 
-fn inspector(app: &mut IgnixApp, ui: &mut egui::Ui, body_h: f32) {
+fn inspector(app: &mut IgnixApp, ui: &mut egui::Ui, body_h: f32, col_w: f32) {
     let macro_index = app.editor.selected_macro;
-    let frame_extra = 38.0;
-    let actions_h = 128.0 + frame_extra;
-    let props_h = (body_h - actions_h - 10.0 - frame_extra).max(240.0);
+    // Reserve exact room for the "Export & manage" card so it stays on-screen
+    // even at the minimum window height; the properties card scrolls internally.
+    let actions_h = if col_w < 280.0 { 196.0 } else { 184.0 };
+    let props_h = (body_h - actions_h - 10.0).max(120.0);
 
     let mut rename_clicked = false;
     let mut export_ini = false;
@@ -411,7 +426,7 @@ fn inspector(app: &mut IgnixApp, ui: &mut egui::Ui, body_h: f32) {
                             }
                         });
 
-                        ui.add_space(10.0);
+                        ui.add_space(14.0);
                         theme::section(ui, "Playback mode");
                         ui.add_space(4.0);
                         let gap = 6.0;
@@ -455,9 +470,9 @@ fn inspector(app: &mut IgnixApp, ui: &mut egui::Ui, body_h: f32) {
                                 .color(theme::FAINT),
                         );
 
-                        ui.add_space(10.0);
+                        ui.add_space(14.0);
                         theme::hairline(ui);
-                        ui.add_space(8.0);
+                        ui.add_space(12.0);
 
                         let step_count = mac.steps.len();
                         if let Some(selected) = editor
@@ -565,7 +580,7 @@ fn inspector(app: &mut IgnixApp, ui: &mut egui::Ui, body_h: f32) {
                             ui.add_space(10.0);
                             let width = ui.available_width();
                             if ui
-                                .add_sized([width, 34.0], theme::primary("Save changes"))
+                                .add_sized([width, 32.0], theme::primary("Save changes"))
                                 .clicked()
                             {
                                 save_clicked = true;
@@ -582,9 +597,11 @@ fn inspector(app: &mut IgnixApp, ui: &mut egui::Ui, body_h: f32) {
         theme::section(ui, "Export & manage");
         ui.add_space(6.0);
         ui.label(
-            RichText::new("Macros are stored locally on this PC. Uploading to the mouse isn't supported yet.")
-                .size(theme::T_XS)
-                .color(theme::MUTED),
+            RichText::new(
+                "Saved locally on this PC. Uploading to mouse flash isn't supported yet.",
+            )
+            .size(theme::T_XS)
+            .color(theme::MUTED),
         );
         ui.add_space(8.0);
         let width = ui.available_width();
