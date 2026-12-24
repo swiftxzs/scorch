@@ -1,5 +1,6 @@
 <!-- Scorch installer. Build with installer/build.ps1. -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="Scorch"
            Manufacturer="Scorch"
            Version="$(var.Version)"
@@ -12,6 +13,12 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of Scorch is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- Close any running Scorch window cleanly on upgrade or uninstall. -->
+    <util:CloseApplication Id="CloseScorch"
+                           Target="scorch.exe"
+                           CloseMessage="yes"
+                           RebootPrompt="no" />
+
     <Icon Id="ScorchIcon" SourceFile="$(var.Root)\assets\scorch.ico" />
     <Property Id="ARPPRODUCTICON" Value="ScorchIcon" />
     <Property Id="ARPCOMMENTS" Value="Control app for the VortexSeries IGNIX Xtreme F7 Extreme mouse" />
@@ -20,6 +27,9 @@
       <Directory Id="INSTALLFOLDER" Name="Scorch">
         <Component Id="MainExe" Bitness="always64">
           <File Id="ScorchExe" Source="$(var.Root)\target\release\scorch.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="AppLicense" Bitness="always64">
+          <File Source="$(var.Root)\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component Id="FontLicense" Bitness="always64">
           <File Source="$(var.Root)\assets\OFL-Inter.txt" Name="Inter font license.txt" KeyPath="yes" />
@@ -45,6 +55,7 @@
 
     <Feature Id="Main" Title="Scorch">
       <ComponentRef Id="MainExe" />
+      <ComponentRef Id="AppLicense" />
       <ComponentRef Id="FontLicense" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />

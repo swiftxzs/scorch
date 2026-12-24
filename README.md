@@ -62,9 +62,9 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 - *Note:* macros are stored locally on the PC; uploading macros to the mouse's flash is not supported yet.
 
 ### Connectivity, Safety & Desktop Integration
-- **Background HID worker & USB hotplug:** all USB HID enumeration, polling, reconnection, and flash writes run on a dedicated thread so the UI never freezes on sleep/wake timeouts. A Win32 `WM_DEVICECHANGE` watcher detects USB HID plug/unplug events instantly with zero idle polling when disconnected.
-- **System tray & low-battery alerts:** optional native Windows system tray icon (`Shell_NotifyIconW`) showing live battery % on hover and sending a Windows warning notification when battery drops to 15% or below.
-- **Automatic reconnection:** recovers automatically when the mouse sleeps, wakes, is unplugged, or switches between cable and 2.4 GHz receiver.
+- **Background HID worker & USB hotplug:** all USB HID enumeration, polling, reconnection, and flash writes run on a dedicated thread so the UI never freezes on sleep/wake timeouts. A Win32 `WM_DEVICECHANGE` watcher detects USB HID plug/unplug events instantly without periodic device enumeration when disconnected.
+- **System tray & low-battery alerts:** optional native Windows system tray icon (`Shell_NotifyIconW`, automatically restored after Explorer restarts) showing live battery % on hover and sending a Windows warning notification when wireless battery drops to 15% or below.
+- **Automatic reconnection:** recovers automatically when the mouse sleeps, wakes, is unplugged, or switches between USB cable and 2.4 GHz receiver (including switching to USB cable while the 2.4 GHz receiver remains plugged in).
 - **Simulated mode:** when no hardware is connected, Scorch runs against an in-process simulated mouse (can be toggled offline/online in Settings) and switches automatically once a real receiver or cable is plugged in.
 - **Diffed & verified flash writes:** validates every field before sending, writes only changed addresses, checks the device echo, and reads every written byte back from flash to confirm.
 - **Keyboard shortcuts:** `Ctrl+S` saves the active macro on the Macros page, or applies pending changes on device settings pages.
@@ -99,7 +99,7 @@ cargo test --release live_read_only -- --ignored --nocapture
 
 ### Build the MSI Installer
 
-Requires [WiX Toolset 5](https://wixtoolset.org) (`dotnet tool install --global wix --version 5.0.2`):
+Requires [WiX Toolset 5](https://wixtoolset.org) and the WiX Util extension (`dotnet tool install --global wix --version 5.0.2` and `wix extension add -g WixToolset.Util.wixext/5.0.2`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer/build.ps1
@@ -143,9 +143,9 @@ Single-byte settings are stored as `[value, 0x55 − value]`. 4-byte records (DP
 | `0xB1` | 2 B | Ripple control (`0`/`1`) |
 | `0xB5` | 2 B | Highest performance mode (`0`/`1`) |
 | `0xB7` | 2 B | Highest performance duration (10-second units) |
-| `0xB9` | 2 B | Sensor mode (`0`=LP, `1`=HP) |
+| `0xB9` | 2 B | Sensor mode (`0`=LP, `1`=HP, `2`=Corded when wired) |
 | `0xBD` | 2 B | Sensor angle (`i8`, `−30..=30`) |
-| `0xBF` | 2 B | Sensor angle enabled flag (`1`) |
+| `0xBF` | 2 B | Sensor angle enabled flag (`0`/`1`) |
 
 See [`src/mouse.rs`](src/mouse.rs) for the full encoding/decoding logic, [`src/hid_real.rs`](src/hid_real.rs) for the command protocol, and [`src/win_hid.rs`](src/win_hid.rs) for the Win32 HID transport.
 
