@@ -3,7 +3,9 @@
 //! All USB HID enumeration, polling, and flash writes run on a dedicated
 //! background thread so the UI never blocks on HID timeouts or retries.
 
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -239,6 +241,7 @@ pub enum WorkerEvent {
 pub struct DeviceWorker {
     tx: Sender<WorkerCmd>,
     rx: Receiver<WorkerEvent>,
+    stop: Arc<AtomicBool>,
     _hotplug: Option<HotplugWatcher>,
     handle: Option<JoinHandle<()>>,
 }
@@ -247,17 +250,21 @@ impl DeviceWorker {
     pub fn spawn(ctx: egui::Context) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (evt_tx, evt_rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
         let hp_tx = cmd_tx.clone();
         let hotplug = HotplugWatcher::start(move || {
             let _ = hp_tx.send(WorkerCmd::Hotplug);
         });
+        let has_hotplug = hotplug.is_some();
+        let worker_stop = stop.clone();
         let handle = thread::Builder::new()
             .name("scorch-hid".to_owned())
-            .spawn(move || worker_loop(ctx, cmd_rx, evt_tx))
+            .spawn(move || worker_loop(ctx, cmd_rx, evt_tx, worker_stop, has_hotplug))
             .ok();
         Self {
             tx: cmd_tx,
             rx: evt_rx,
+            stop,
             _hotplug: hotplug,
             handle,
         }
@@ -278,6 +285,7 @@ impl DeviceWorker {
 
 impl Drop for DeviceWorker {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
         let _ = self.tx.send(WorkerCmd::Shutdown);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
@@ -285,8 +293,14 @@ impl Drop for DeviceWorker {
     }
 }
 
-fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<WorkerEvent>) {
-    let mut device = match RealDevice::open() {
+fn worker_loop(
+    ctx: egui::Context,
+    cmd_rx: Receiver<WorkerCmd>,
+    evt_tx: Sender<WorkerEvent>,
+    stop: Arc<AtomicBool>,
+    has_hotplug: bool,
+) {
+    let mut device = match RealDevice::open_with_stop(stop.clone()) {
         Ok(real) => Device::Real(real),
         Err(_) => Device::Mock(MockDevice::new()),
     };
@@ -297,19 +311,30 @@ fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<W
     });
     ctx.request_repaint();
 
+    let mut pending: Option<WorkerCmd> = None;
+
     loop {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
         // Connected real mouse polls every 3 s for battery / DPI-button changes.
-        // Sleeping mouse polls every 2 s to detect wake-up.
-        // Unplugged / simulated mode sleeps 30 s and wakes instantly on WM_DEVICECHANGE.
+        // Sleeping mouse with dongle attached pings HID every 2 s to detect wake-up.
+        // Unplugged receiver (`lost`) or simulated mode sleeps 30 s and wakes
+        // immediately on WM_DEVICECHANGE without periodic SetupDi enumeration.
         let wait = if device.is_real() && device.connected() {
             Duration::from_secs(3)
-        } else if device.is_real() {
+        } else if device.is_real() && !device.lost() {
             Duration::from_secs(2)
         } else {
             Duration::from_secs(30)
         };
 
-        match cmd_rx.recv_timeout(wait) {
+        let event = match pending.take() {
+            Some(cmd) => Ok(cmd),
+            None => cmd_rx.recv_timeout(wait),
+        };
+
+        match event {
             Ok(WorkerCmd::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(WorkerCmd::Apply(config)) => {
                 let result = device.apply(&config);
@@ -333,12 +358,54 @@ fn worker_loop(ctx: egui::Context, cmd_rx: Receiver<WorkerCmd>, evt_tx: Sender<W
                     ctx.request_repaint();
                 }
             }
-            Ok(WorkerCmd::Hotplug) | Err(RecvTimeoutError::Timeout) => {
+            Ok(WorkerCmd::Hotplug) => {
+                // Coalesce bursts of WM_DEVICECHANGE notifications without
+                // dropping Apply / Shutdown / SetMockConnected commands.
+                let mut should_shutdown = false;
+                loop {
+                    match cmd_rx.try_recv() {
+                        Ok(WorkerCmd::Hotplug) => continue,
+                        Ok(WorkerCmd::Shutdown) | Err(TryRecvError::Disconnected) => {
+                            should_shutdown = true;
+                            break;
+                        }
+                        Ok(other) => {
+                            pending = Some(other);
+                            break;
+                        }
+                        Err(TryRecvError::Empty) => break,
+                    }
+                }
+                if should_shutdown || stop.load(Ordering::Relaxed) {
+                    break;
+                }
+
                 let was_real = device.is_real();
                 match &mut device {
-                    Device::Real(real) => real.refresh(),
+                    Device::Real(real) => real.refresh(true),
                     Device::Mock(_) => {
-                        if let Ok(real) = RealDevice::open() {
+                        if let Ok(real) = RealDevice::open_with_stop(stop.clone()) {
+                            device = Device::Real(real);
+                        }
+                    }
+                }
+                let snap = DeviceSnapshot::from_device(&device);
+                let switched = !was_real && device.is_real();
+                if snap != last_sent || switched {
+                    last_sent = snap.clone();
+                    let _ = evt_tx.send(WorkerEvent::Snapshot {
+                        state: snap,
+                        switched_to_real: switched,
+                    });
+                    ctx.request_repaint();
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let was_real = device.is_real();
+                match &mut device {
+                    Device::Real(real) => real.refresh(!has_hotplug),
+                    Device::Mock(_) => {
+                        if let Ok(real) = RealDevice::open_with_stop(stop.clone()) {
                             device = Device::Real(real);
                         }
                     }
@@ -374,6 +441,10 @@ impl Device {
 
     fn is_real(&self) -> bool {
         matches!(self, Device::Real(_))
+    }
+
+    fn lost(&self) -> bool {
+        self.real().is_some_and(|r| r.lost())
     }
 
     fn real(&self) -> Option<&RealDevice> {

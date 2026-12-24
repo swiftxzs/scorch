@@ -99,8 +99,13 @@ impl MacroStore {
     pub fn add(&mut self, mut mac: MacroDoc) -> Result<usize, String> {
         mac.name = self.unique_name(&mac.name);
         self.write_macro_file(&mac)?;
+        let mut names: Vec<String> = self.macros.iter().map(|m| m.name.clone()).collect();
+        names.push(mac.name.clone());
+        if let Err(err) = self.write_catalog_names(&names) {
+            let _ = std::fs::remove_file(self.file_for(&mac.name));
+            return Err(err);
+        }
         self.macros.push(mac);
-        self.write_catalog()?;
         Ok(self.macros.len() - 1)
     }
 
@@ -120,32 +125,53 @@ impl MacroStore {
         }) {
             return Err(format!("a macro named {new_name:?} already exists"));
         }
-        let old_path = self
+        let old_mac = self
             .macros
             .get(index)
-            .map(|m| self.file_for(&m.name))
             .ok_or_else(|| "macro index out of range".to_owned())?;
+        let old_path = self.file_for(&old_mac.name);
         let new_path = self.file_for(new_name);
-        let mac = self
-            .macros
-            .get_mut(index)
-            .ok_or_else(|| "macro index out of range".to_owned())?;
-        mac.name = new_name.to_owned();
-        let rendered = ini::render(mac);
+        let mut updated = old_mac.clone();
+        updated.name = new_name.to_owned();
+        let rendered = ini::render(&updated);
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         atomic_write(&new_path, rendered.as_bytes())?;
+
+        let mut names: Vec<String> = self.macros.iter().map(|m| m.name.clone()).collect();
+        names[index] = new_name.to_owned();
+        if let Err(err) = self.write_catalog_names(&names) {
+            if old_path != new_path {
+                let _ = std::fs::remove_file(&new_path);
+            }
+            return Err(err);
+        }
+
+        self.macros[index].name = new_name.to_owned();
         if old_path != new_path {
             let _ = std::fs::remove_file(old_path);
         }
-        self.write_catalog()
+        Ok(())
     }
 
     pub fn delete(&mut self, index: usize) -> Result<(), String> {
         if index >= self.macros.len() {
             return Err("macro index out of range".to_owned());
         }
+        let names: Vec<String> = self
+            .macros
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != index)
+            .map(|(_, m)| m.name.clone())
+            .collect();
+        self.write_catalog_names(&names)?;
         let mac = self.macros.remove(index);
-        let _ = std::fs::remove_file(self.file_for(&mac.name));
-        self.write_catalog()
+        if let Err(err) = std::fs::remove_file(self.file_for(&mac.name))
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(err.to_string());
+        }
+        Ok(())
     }
 
     pub fn reset_to_demos(&mut self) -> Result<(), String> {
@@ -170,13 +196,13 @@ impl MacroStore {
         if !conflicts(base) {
             return base.to_owned();
         }
-        for n in 2..200 {
+        for n in 2u32.. {
             let candidate = format!("{base} {n}");
             if !conflicts(&candidate) {
                 return candidate;
             }
         }
-        format!("{base} copy")
+        unreachable!()
     }
 
     pub fn file_for(&self, name: &str) -> PathBuf {
@@ -199,8 +225,13 @@ impl MacroStore {
     }
 
     fn write_catalog(&self) -> Result<(), String> {
+        let names: Vec<String> = self.macros.iter().map(|m| m.name.clone()).collect();
+        self.write_catalog_names(&names)
+    }
+
+    fn write_catalog_names(&self, names: &[String]) -> Result<(), String> {
         let catalog = Catalog {
-            macros: self.macros.iter().map(|m| m.name.clone()).collect(),
+            macros: names.to_vec(),
         };
         let json = serde_json::to_string_pretty(&catalog).map_err(|e| e.to_string())?;
         atomic_write(&self.dir.join("catalog.json"), json.as_bytes())
@@ -246,12 +277,14 @@ pub fn slug(name: &str) -> String {
             out.push(ch);
         }
     }
-    let out = out.trim().trim_end_matches('.').trim();
+    let out = out
+        .trim_start()
+        .trim_end_matches(|c: char| c.is_whitespace() || c == '.');
     let reserved = [
         "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
         "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
-    let stem = out.split('.').next().unwrap_or(out);
+    let stem = out.split('.').next().unwrap_or(out).trim();
     if out.is_empty() {
         "macro".to_owned()
     } else if reserved.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
@@ -346,7 +379,10 @@ mod tests {
         assert_eq!(slug("a/b:c"), "a_b_c");
         assert_eq!(slug("CON"), "_CON");
         assert_eq!(slug("CON.test"), "_CON.test");
+        assert_eq!(slug("CON .test"), "_CON .test");
+        assert_eq!(slug("foo . . "), "foo");
         assert_eq!(slug(".."), "macro");
+        assert_eq!(slug(" . . "), "macro");
     }
 
     #[test]
@@ -359,5 +395,17 @@ mod tests {
         assert_eq!(store.unique_name("Beta"), "Beta");
         assert_eq!(store.unique_name("Alpha"), "Alpha 2");
         assert_eq!(store.unique_name("a:b"), "a:b 2");
+
+        // Never collides even when > 200 numbered macros already exist.
+        let mut many = vec![MacroDoc::new("Spam"), MacroDoc::new("Spam copy")];
+        for n in 2..=205 {
+            many.push(MacroDoc::new(format!("Spam {n}")));
+        }
+        let store = MacroStore {
+            dir: PathBuf::new(),
+            macros: many,
+            warnings: vec![],
+        };
+        assert_eq!(store.unique_name("Spam"), "Spam 206");
     }
 }

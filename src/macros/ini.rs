@@ -13,9 +13,7 @@
 //! The original exports this through a `*.ini` file-name filter even though
 //! there is no INI structure inside it. We keep the same extension.
 
-use super::model::{HeaderMode, MacroDoc, Step, StepKind, sanitize_key};
-
-const MAX_STEPS: usize = 10_000;
+use super::model::{HeaderMode, MAX_STEPS, MacroDoc, Step, StepKind, sanitize_key};
 
 pub fn render(mac: &MacroDoc) -> String {
     let mut out = String::new();

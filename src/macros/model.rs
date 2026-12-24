@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+/// Maximum number of steps allowed in a macro across editor, `.ini`, and Compx formats.
+pub const MAX_STEPS: usize = 10_000;
+
 /// The three explicit checkbox codes seen in the original UI (`0xFE`, `0xFD`)
 /// plus the default header byte and the 1..=250 spin-box value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,7 +163,13 @@ pub fn sanitize_key(raw: &str) -> String {
         .collect()
 }
 
-fn parse_ms(text: &str) -> Option<u32> {
+/// Parse a delay string (case-insensitive `"ms"`, e.g. `"120ms"` or `"120MS"`).
+/// Strings containing `'|'` are key-row encodings (`"<key>|<hold_ms>"`) and are
+/// never treated as delays even if the key token contains `"ms"`.
+pub(crate) fn parse_ms(text: &str) -> Option<u32> {
+    if text.contains('|') {
+        return None;
+    }
     let lower = text.to_ascii_lowercase();
     let idx = lower.find("ms")?;
     let head = lower[..idx].trim();

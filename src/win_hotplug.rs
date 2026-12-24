@@ -126,7 +126,10 @@ mod win32 {
         fn UnregisterDeviceNotification(handle: Handle) -> i32;
     }
 
-    struct CallbackBox(Box<dyn Fn() + Send>);
+    struct WatcherState {
+        cb: Box<dyn Fn() + Send>,
+        notify: Handle,
+    }
 
     unsafe extern "system" fn wnd_proc(
         hwnd: Hwnd,
@@ -138,10 +141,10 @@ mod win32 {
             WM_DEVICECHANGE
                 if w_param == DBT_DEVICEARRIVAL || w_param == DBT_DEVICEREMOVECOMPLETE =>
             {
-                let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const CallbackBox;
+                let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WatcherState;
                 if !ptr.is_null() {
                     unsafe {
-                        ((*ptr).0)();
+                        ((*ptr).cb)();
                     }
                 }
                 1
@@ -153,6 +156,15 @@ mod win32 {
                 0
             }
             WM_DESTROY => {
+                let ptr = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *mut WatcherState;
+                if !ptr.is_null() {
+                    let state = unsafe { Box::from_raw(ptr) };
+                    if !state.notify.is_null() {
+                        unsafe {
+                            UnregisterDeviceNotification(state.notify);
+                        }
+                    }
+                }
                 unsafe {
                     PostQuitMessage(0);
                 }
@@ -170,7 +182,7 @@ mod win32 {
     impl HotplugWatcher {
         pub fn start(on_change: impl Fn() + Send + 'static) -> Option<Self> {
             let (ready_tx, ready_rx) = mpsc::channel::<Option<usize>>();
-            let cb = Box::new(CallbackBox(Box::new(on_change)));
+            let cb: Box<dyn Fn() + Send> = Box::new(on_change);
             let handle = thread::Builder::new()
                 .name("scorch-hotplug".to_owned())
                 .spawn(move || {
@@ -213,9 +225,12 @@ mod win32 {
                         let _ = ready_tx.send(None);
                         return;
                     }
-                    let cb_ptr = Box::into_raw(cb);
+                    let state_ptr = Box::into_raw(Box::new(WatcherState {
+                        cb,
+                        notify: null_mut(),
+                    }));
                     unsafe {
-                        SetWindowLongPtrW(hwnd, GWLP_USERDATA, cb_ptr as isize);
+                        SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
                     }
                     let filter = DevBroadcastDeviceinterfaceW {
                         dbcc_size: size_of::<DevBroadcastDeviceinterfaceW>() as u32,
@@ -231,23 +246,33 @@ mod win32 {
                             DEVICE_NOTIFY_WINDOW_HANDLE,
                         )
                     };
+                    if notify.is_null() {
+                        unsafe {
+                            DestroyWindow(hwnd);
+                        }
+                        let _ = ready_tx.send(None);
+                        return;
+                    }
+                    unsafe {
+                        (*state_ptr).notify = notify;
+                    }
                     let _ = ready_tx.send(Some(hwnd as usize));
 
                     let mut msg: Msg = unsafe { core::mem::zeroed() };
-                    while unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) } > 0 {
-                        unsafe {
-                            DispatchMessageW(&msg);
+                    loop {
+                        let res = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
+                        if res > 0 {
+                            unsafe {
+                                DispatchMessageW(&msg);
+                            }
+                        } else {
+                            if res < 0 {
+                                unsafe {
+                                    DestroyWindow(hwnd);
+                                }
+                            }
+                            break;
                         }
-                    }
-
-                    if !notify.is_null() {
-                        unsafe {
-                            UnregisterDeviceNotification(notify);
-                        }
-                    }
-                    unsafe {
-                        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-                        drop(Box::from_raw(cb_ptr));
                     }
                 })
                 .ok()?;

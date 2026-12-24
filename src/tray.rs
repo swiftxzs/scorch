@@ -21,11 +21,13 @@ mod win32 {
     use core::ffi::c_void;
     use core::mem::size_of;
     use core::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     type Handle = *mut c_void;
     type Hwnd = *mut c_void;
 
-    const HWND_MESSAGE: Hwnd = -3isize as Hwnd;
+    const WM_DESTROY: u32 = 0x0002;
+    const GWLP_USERDATA: i32 = -21;
     const NIM_ADD: u32 = 0x0000_0000;
     const NIM_MODIFY: u32 = 0x0000_0001;
     const NIM_DELETE: u32 = 0x0000_0002;
@@ -34,12 +36,30 @@ mod win32 {
     const NIF_INFO: u32 = 0x0000_0010;
     const NIIF_WARNING: u32 = 0x0000_0002;
 
+    static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
+
     #[repr(C)]
     struct Guid {
         data1: u32,
         data2: u16,
         data3: u16,
         data4: [u8; 8],
+    }
+
+    #[repr(C)]
+    struct WndClassExW {
+        cb_size: u32,
+        style: u32,
+        lpfn_wnd_proc: unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize,
+        cb_cls_extra: i32,
+        cb_wnd_extra: i32,
+        h_instance: Handle,
+        h_icon: Handle,
+        h_cursor: Handle,
+        hbr_background: Handle,
+        lpsz_menu_name: *const u16,
+        lpsz_class_name: *const u16,
+        h_icon_sm: Handle,
     }
 
     #[repr(C)]
@@ -77,6 +97,8 @@ mod win32 {
 
     #[link(name = "user32")]
     unsafe extern "system" {
+        fn RegisterClassExW(wc: *const WndClassExW) -> u16;
+        fn RegisterWindowMessageW(name: *const u16) -> u32;
         fn CreateWindowExW(
             ex_style: u32,
             class_name: *const u16,
@@ -92,6 +114,9 @@ mod win32 {
             param: *mut c_void,
         ) -> Hwnd;
         fn DestroyWindow(hwnd: Hwnd) -> i32;
+        fn DefWindowProcW(hwnd: Hwnd, msg: u32, w_param: usize, l_param: isize) -> isize;
+        fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, new_long: isize) -> isize;
+        fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
         fn CreateIconIndirect(piconinfo: *const IconInfo) -> Handle;
         fn DestroyIcon(hicon: Handle) -> i32;
     }
@@ -113,6 +138,43 @@ mod win32 {
         fn Shell_NotifyIconW(dw_message: u32, lp_data: *const NotifyIconDataW) -> i32;
     }
 
+    struct TrayState {
+        hicon: Handle,
+        tip: [u16; 128],
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: Hwnd,
+        msg: u32,
+        w_param: usize,
+        l_param: isize,
+    ) -> isize {
+        let taskbar_msg = TASKBAR_CREATED_MSG.load(Ordering::Relaxed);
+        if taskbar_msg != 0 && msg == taskbar_msg {
+            let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const TrayState;
+            if !ptr.is_null() {
+                let state = unsafe { &*ptr };
+                let mut nid = base_nid(hwnd, state.hicon);
+                nid.u_flags = NIF_ICON | NIF_TIP;
+                nid.sz_tip = state.tip;
+                unsafe {
+                    Shell_NotifyIconW(NIM_ADD, &nid);
+                }
+            }
+            return 0;
+        }
+        if msg == WM_DESTROY {
+            let ptr = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *mut TrayState;
+            if !ptr.is_null() {
+                unsafe {
+                    drop(Box::from_raw(ptr));
+                }
+            }
+            return 0;
+        }
+        unsafe { DefWindowProcW(hwnd, msg, w_param, l_param) }
+    }
+
     pub struct TrayIcon {
         hwnd: Hwnd,
         hicon: Handle,
@@ -121,8 +183,39 @@ mod win32 {
 
     impl TrayIcon {
         pub fn new(rgba_64: &[u8]) -> Option<Self> {
-            let class_name: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            // Create the icon before the window so failure cannot leak an HWND.
+            let hicon = create_hicon_from_rgba(rgba_64, 64, 64)?;
+
+            if TASKBAR_CREATED_MSG.load(Ordering::Relaxed) == 0 {
+                let msg_name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
+                let msg = unsafe { RegisterWindowMessageW(msg_name.as_ptr()) };
+                if msg != 0 {
+                    TASKBAR_CREATED_MSG.store(msg, Ordering::Relaxed);
+                }
+            }
+
+            let class_name: Vec<u16> = "ScorchTrayWindow\0".encode_utf16().collect();
             let hinst = unsafe { GetModuleHandleW(null()) };
+            let wc = WndClassExW {
+                cb_size: size_of::<WndClassExW>() as u32,
+                style: 0,
+                lpfn_wnd_proc: wnd_proc,
+                cb_cls_extra: 0,
+                cb_wnd_extra: 0,
+                h_instance: hinst,
+                h_icon: null_mut(),
+                h_cursor: null_mut(),
+                hbr_background: null_mut(),
+                lpsz_menu_name: null(),
+                lpsz_class_name: class_name.as_ptr(),
+                h_icon_sm: null_mut(),
+            };
+            unsafe {
+                RegisterClassExW(&wc);
+            }
+
+            // Use a hidden top-level window (not HWND_MESSAGE) so Explorer's
+            // TaskbarCreated broadcast reaches wnd_proc after shell restarts.
             let hwnd = unsafe {
                 CreateWindowExW(
                     0,
@@ -133,23 +226,33 @@ mod win32 {
                     0,
                     0,
                     0,
-                    HWND_MESSAGE,
+                    null_mut(),
                     null_mut(),
                     hinst,
                     null_mut(),
                 )
             };
             if hwnd.is_null() {
-                return None;
-            }
-            let hicon = create_hicon_from_rgba(rgba_64, 64, 64)?;
-            let mut nid = base_nid(hwnd, hicon);
-            nid.u_flags = NIF_ICON | NIF_TIP;
-            write_utf16(&mut nid.sz_tip, "Scorch");
-            if unsafe { Shell_NotifyIconW(NIM_ADD, &nid) } == 0 {
                 unsafe {
                     DestroyIcon(hicon);
+                }
+                return None;
+            }
+
+            let mut tip = [0u16; 128];
+            write_utf16(&mut tip, "Scorch");
+            let state_ptr = Box::into_raw(Box::new(TrayState { hicon, tip }));
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
+            }
+
+            let mut nid = base_nid(hwnd, hicon);
+            nid.u_flags = NIF_ICON | NIF_TIP;
+            nid.sz_tip = tip;
+            if unsafe { Shell_NotifyIconW(NIM_ADD, &nid) } == 0 {
+                unsafe {
                     DestroyWindow(hwnd);
+                    DestroyIcon(hicon);
                 }
                 return None;
             }
@@ -168,6 +271,12 @@ mod win32 {
             let mut nid = base_nid(self.hwnd, self.hicon);
             nid.u_flags = NIF_TIP;
             write_utf16(&mut nid.sz_tip, text);
+            let ptr = unsafe { GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) } as *mut TrayState;
+            if !ptr.is_null() {
+                unsafe {
+                    (*ptr).tip = nid.sz_tip;
+                }
+            }
             unsafe {
                 Shell_NotifyIconW(NIM_MODIFY, &nid);
             }
@@ -193,11 +302,11 @@ mod win32 {
             let nid = base_nid(self.hwnd, self.hicon);
             unsafe {
                 Shell_NotifyIconW(NIM_DELETE, &nid);
-                if !self.hicon.is_null() {
-                    DestroyIcon(self.hicon);
-                }
                 if !self.hwnd.is_null() {
                     DestroyWindow(self.hwnd);
+                }
+                if !self.hicon.is_null() {
+                    DestroyIcon(self.hicon);
                 }
             }
         }

@@ -18,6 +18,8 @@
 //! echoes each write; every write is then read back and compared, and the
 //! whole settings area is re-read afterwards.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::hid::HidBackend;
@@ -25,8 +27,10 @@ use crate::mouse::{self, MouseConfig};
 use crate::win_hid::{self, WinHidDevice};
 
 pub const VID: u16 = 0x3554;
+pub const PID_WIRELESS: u16 = 0xF517;
+pub const PID_WIRED: u16 = 0xF515;
 /// Wireless dongle first, then the wired product id from the vendor config.
-pub const PIDS: [u16; 2] = [0xF517, 0xF515];
+pub const PIDS: [u16; 2] = [PID_WIRELESS, PID_WIRED];
 const USAGE_PAGE: u16 = 0xFF02;
 const REPORT_LEN: usize = 17;
 const REPLY_TIMEOUT_MS: u32 = 150;
@@ -66,13 +70,14 @@ pub struct RealDevice {
     config: MouseConfig,
     /// Whether `config` holds a full read of the mouse.
     loaded: bool,
-    last_refresh: Instant,
     last_error: Option<String>,
     /// The handle failed (receiver or cable unplugged); reopen before use.
     lost: bool,
     /// The mouse went away since the last full read, so re-read everything
     /// when it answers again (it may have been changed elsewhere meanwhile).
     stale: bool,
+    /// Signalled when the worker is shutting down so retry loops abort quickly.
+    stop: Arc<AtomicBool>,
 }
 
 impl RealDevice {
@@ -80,10 +85,19 @@ impl RealDevice {
         self.wireless
     }
 
+    pub fn lost(&self) -> bool {
+        self.lost
+    }
+
     /// Find and open the vendor channel of a connected VortexSeries IGNIX dongle or mouse.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open() -> Result<Self, String> {
+        Self::open_with_stop(Arc::new(AtomicBool::new(false)))
+    }
+
+    pub fn open_with_stop(stop: Arc<AtomicBool>) -> Result<Self, String> {
         let (dev, pid, serial) = win_hid::open_first(VID, &PIDS, USAGE_PAGE)?;
-        let wireless = pid == 0xF517;
+        let wireless = pid == PID_WIRELESS;
         let mut device = Self {
             dev,
             name: MOUSE_NAME.to_owned(),
@@ -95,12 +109,12 @@ impl RealDevice {
             battery_mv: 0,
             config: MouseConfig::default(),
             loaded: false,
-            last_refresh: Instant::now(),
             last_error: None,
             lost: false,
             stale: false,
+            stop,
         };
-        device.refresh();
+        device.refresh(true);
         Ok(device)
     }
 
@@ -118,12 +132,16 @@ impl RealDevice {
     }
 
     /// Re-read everything from the mouse. Never writes settings.
-    pub fn refresh(&mut self) {
-        self.last_refresh = Instant::now();
+    /// When `probe_wired` is true and the 2.4 GHz dongle reports the mouse
+    /// offline, checks whether the mouse is attached directly over USB cable.
+    pub fn refresh(&mut self, probe_wired: bool) {
+        if self.stop.load(Ordering::Relaxed) {
+            return;
+        }
         if self.lost && !self.reopen() {
             return;
         }
-        match self.read_all() {
+        match self.read_all(probe_wired) {
             Ok(()) => self.last_error = None,
             Err(err) => {
                 if self.connected || self.loaded {
@@ -141,7 +159,7 @@ impl RealDevice {
         match win_hid::open_first(VID, &PIDS, USAGE_PAGE) {
             Ok((dev, pid, serial)) => {
                 self.dev = dev;
-                self.wireless = pid == 0xF517;
+                self.wireless = pid == PID_WIRELESS;
                 self.serial = serial;
                 self.lost = false;
                 self.stale = true;
@@ -149,17 +167,35 @@ impl RealDevice {
             }
             Err(_) => {
                 self.connected = false;
-                self.last_error = Some("receiver unplugged · plug it back in".to_owned());
+                self.last_error =
+                    Some("Receiver or cable unplugged. Plug it back in to reconnect.".to_owned());
                 false
             }
         }
     }
 
-    fn read_all(&mut self) -> Result<(), String> {
-        let online = self.request(CMD_ONLINE, &[])?;
+    fn read_all(&mut self, probe_wired: bool) -> Result<(), String> {
+        let mut online = self.request(CMD_ONLINE, &[])?;
         self.connected = online[6] > 0;
+        if !self.connected && self.wireless && probe_wired {
+            // The 2.4 GHz receiver stays enumerated while the user plugs the
+            // mouse in over USB; switch cleanly to the wired HID interface.
+            if let Ok((dev, _pid, serial)) = win_hid::open_first(VID, &[PID_WIRED], USAGE_PAGE) {
+                self.dev = dev;
+                self.wireless = false;
+                self.serial = serial;
+                self.lost = false;
+                self.stale = true;
+                online = self.request(CMD_ONLINE, &[])?;
+                self.connected = online[6] > 0;
+            }
+        }
         if !self.connected {
-            return Err("dongle found, but the mouse is asleep or switched off".to_owned());
+            return Err(if self.wireless {
+                "Dongle connected, but the mouse is asleep or switched off.".to_owned()
+            } else {
+                "Mouse is connected over USB but not responding yet.".to_owned()
+            });
         }
 
         let battery = self.request(CMD_BATTERY, &[])?;
@@ -198,6 +234,9 @@ impl RealDevice {
     fn read_flash(&mut self, addr: u32, len: usize) -> Result<Vec<u8>, String> {
         let mut out = Vec::with_capacity(len);
         while out.len() < len {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err("shutting down".to_owned());
+            }
             let at = addr + out.len() as u32;
             let n = (len - out.len()).min(10);
             let [_, a2, a3, a4] = at.to_be_bytes();
@@ -251,11 +290,18 @@ impl RealDevice {
         pkt[2..2 + args.len()].copy_from_slice(args);
         pkt[16] = checksum(&pkt[..16]);
 
-        // Drop stale input (button/status reports) before asking.
+        // Drop a bounded number of stale input (button/status) reports before asking.
         let mut scratch = [0u8; 64];
-        while matches!(self.dev.read_timeout(&mut scratch, 0), Ok(n) if n > 0) {}
+        for _ in 0..64 {
+            if !matches!(self.dev.read_timeout(&mut scratch, 0), Ok(n) if n > 0) {
+                break;
+            }
+        }
 
         for _ in 0..SEND_ATTEMPTS {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err("shutting down".to_owned());
+            }
             if let Some(reply) = self.send_once(&pkt)? {
                 return Ok(reply);
             }
@@ -271,9 +317,13 @@ impl RealDevice {
             return Err(format!("write failed: {e}"));
         }
         let deadline = Instant::now() + Duration::from_millis(REPLY_TIMEOUT_MS as u64 * 2);
-        while Instant::now() < deadline {
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err("shutting down".to_owned());
+            }
+            let wait_ms = (remaining.as_millis() as u32).clamp(1, REPLY_TIMEOUT_MS);
             let mut buf = [0u8; 64];
-            let n = match self.dev.read_timeout(&mut buf, REPLY_TIMEOUT_MS) {
+            let n = match self.dev.read_timeout(&mut buf, wait_ms) {
                 Ok(n) => n,
                 Err(e) => {
                     self.lost = true;
@@ -397,13 +447,17 @@ mod tests {
                 break;
             }
             std::thread::sleep(Duration::from_millis(700));
-            dev.refresh();
+            dev.refresh(true);
         }
         assert!(dev.loaded(), "mouse asleep: {:?}", dev.last_error());
         let c = dev.config();
         println!("stages: {:?}", c.levels());
         println!("config: {c:?}");
-        assert!(c.stages.iter().all(|s| (50..=mouse::MAX_WRITE_DPI).contains(&s.x)));
+        assert!(
+            c.stages
+                .iter()
+                .all(|s| (50..=mouse::MAX_WRITE_DPI).contains(&s.x))
+        );
     }
 
     #[test]
@@ -415,7 +469,7 @@ mod tests {
                 break;
             }
             std::thread::sleep(Duration::from_millis(700));
-            dev.refresh();
+            dev.refresh(true);
         }
         assert!(dev.connected(), "mouse asleep: {:?}", dev.last_error());
         let before = dev.config().clone();

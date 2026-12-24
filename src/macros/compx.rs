@@ -20,12 +20,11 @@
 //! original key-row import clears the string and misaligns the stream. This
 //! reader accepts both encodings and reports the repair in `notes`.
 
-use super::model::{HeaderMode, MacroDoc, Step};
+use super::model::{HeaderMode, MAX_STEPS, MacroDoc, Step, parse_ms};
 
 const MAGIC: &[u8; 5] = b"Compx";
 /// Maximum total file size accepted when importing a macro file.
 pub const MAX_IMPORT_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_STEPS: usize = 10_000;
 const MAX_FIELD_BYTES: usize = 256 * 1024;
 const MAX_QSTRING_BYTES: usize = 1024;
 
@@ -35,7 +34,10 @@ pub struct CompxImport {
     pub notes: Vec<String>,
 }
 
-pub fn write(mac: &MacroDoc) -> Vec<u8> {
+pub fn write(mac: &MacroDoc) -> Result<Vec<u8>, String> {
+    if mac.steps.len() > MAX_STEPS {
+        return Err(format!("macro exceeds {MAX_STEPS} steps; cannot export"));
+    }
     let mut out = Vec::new();
     write_field(&mut out, &padded(MAGIC, 12));
     write_field(&mut out, &padded(&truncate_utf8(&mac.name, 48), 48));
@@ -57,7 +59,7 @@ pub fn write(mac: &MacroDoc) -> Vec<u8> {
             write_field(&mut out, &[if step.flag { b'1' } else { b'0' }]);
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn read(data: &[u8]) -> Result<CompxImport, String> {
@@ -128,7 +130,9 @@ pub fn read(data: &[u8]) -> Result<CompxImport, String> {
         }
 
         let mut flag = false;
-        if !text.contains("ms") {
+        // Match `Step::from_stream_text`'s delay detection so key tokens
+        // containing "ms" and uppercase "MS" delays never desynchronise.
+        if parse_ms(&text).is_none() {
             let marker = take_field(data, &mut pos, "key marker")?;
             match marker.len() {
                 0 => {
@@ -297,7 +301,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let mac = sample();
-        let bytes = write(&mac);
+        let bytes = write(&mac).unwrap();
         let back = read(&bytes).unwrap();
         assert_eq!(back.mac.name, "Compx Round Trip");
         assert_eq!(back.mac.header, HeaderMode::Hold);
@@ -306,6 +310,34 @@ mod tests {
         assert_eq!(back.mac.steps[1].key, "LShift");
         assert!(back.mac.steps[1].flag);
         assert!(back.notes.is_empty(), "{:?}", back.notes);
+    }
+
+    #[test]
+    fn round_trip_key_containing_ms() {
+        let mut mac = MacroDoc::new("Ms Key");
+        mac.steps.push(Step {
+            kind: StepKind::Key,
+            key: "NumMs".into(),
+            hold_ms: 45,
+            flag: true,
+        });
+        mac.steps.push(Step::delay(250));
+        let bytes = write(&mac).unwrap();
+        let back = read(&bytes).unwrap();
+        assert_eq!(back.mac.steps.len(), 2);
+        assert!(!back.mac.steps[0].is_delay());
+        assert_eq!(back.mac.steps[0].key, "NumMs");
+        assert_eq!(back.mac.steps[0].hold_ms, 45);
+        assert!(back.mac.steps[0].flag);
+        assert!(back.mac.steps[1].is_delay());
+        assert_eq!(back.mac.steps[1].hold_ms, 250);
+    }
+
+    #[test]
+    fn rejects_excessive_steps_on_write() {
+        let mut mac = MacroDoc::new("Huge");
+        mac.steps = vec![Step::delay(10); MAX_STEPS + 1];
+        assert!(write(&mac).is_err());
     }
 
     #[test]
@@ -318,7 +350,7 @@ mod tests {
         // End on the key row so its marker is the last field in the file.
         let mut mac = sample();
         mac.steps.pop();
-        let mut bytes = write(&mac);
+        let mut bytes = write(&mac).unwrap();
         // Rewrite the final marker field from const-char* to UTF-16 "1".
         let tail = bytes.len() - 5;
         bytes.truncate(tail);

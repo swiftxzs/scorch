@@ -47,9 +47,20 @@ pub const POLLING_RATES: [u16; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
 /// (label, stored value) for lift-off distance.
 pub const LOD_OPTIONS: [(&str, u8); 3] = [("0.7 mm", 3), ("1 mm", 1), ("2 mm", 2)];
 
-/// (label, stored value) for the sensor mode. "Corded" is chosen by the
-/// mouse itself when wired, so it is not offered.
+/// (label, stored value) for the sensor mode. "Corded" (`SENSOR_MODE_CORDED`)
+/// is chosen by the mouse itself when wired, so it is not offered as a writable choice.
 pub const SENSOR_MODES: [(&str, u8); 2] = [("LP · power saving", 0), ("HP · high performance", 1)];
+pub const SENSOR_MODE_CORDED: u8 = 2;
+
+pub fn sensor_mode_label(mode: u8) -> &'static str {
+    if mode == SENSOR_MODE_CORDED {
+        return "Corded (wired)";
+    }
+    SENSOR_MODES
+        .iter()
+        .find(|(_, v)| *v == mode)
+        .map_or("Custom", |(l, _)| *l)
+}
 
 /// "Highest performance" duration, stored in 10-second units. The ten
 /// choices of the original app (`Sensor::on_PerformanceOpen_currentIndexChanged`).
@@ -239,13 +250,15 @@ impl MouseConfig {
         }; DPI_SLOTS];
         for (i, stage) in stages.iter_mut().enumerate() {
             let slot = &flash[addr::DPI_TABLE + 4 * i..addr::DPI_TABLE + 4 * i + 4];
-            (stage.x, stage.y) = decode_dpi(slot);
+            (stage.x, stage.y) = decode_dpi(slot)?;
             stage.color = record(addr::DPI_COLORS + 4 * i)?;
         }
         let mut buttons = [KeyFn([0; 3]); BUTTONS];
         for (i, button) in buttons.iter_mut().enumerate() {
             *button = KeyFn(record(addr::BUTTONS + 4 * i)?);
         }
+        let raw_angle = byte(addr::ANGLE)? as i8;
+        let angle_enabled = byte(addr::ANGLE_ENABLED)? != 0;
         Ok(Self {
             polling: polling_hz(byte(addr::REPORT_RATE)?).unwrap_or(0),
             stages,
@@ -261,13 +274,13 @@ impl MouseConfig {
             angle_snap: byte(addr::ANGLE_SNAP)? != 0,
             motion_sync: byte(addr::MOTION_SYNC)? != 0,
             fps_20k: byte(addr::FPS_20K)? != 0,
-            angle: byte(addr::ANGLE)? as i8,
+            angle: if angle_enabled { raw_angle } else { 0 },
             sleep_time: byte(addr::SLEEP_TIME)?,
             long_range: false,
         })
     }
 
-    /// Check every value can be written, before anything is sent.
+    /// Check every value is valid (used for saved profiles and standalone checks).
     pub fn validate(&self) -> Result<(), String> {
         if !POLLING_RATES.contains(&self.polling) {
             return Err(format!("unsupported polling rate {} Hz", self.polling));
@@ -275,7 +288,7 @@ impl MouseConfig {
         if !(1..=DPI_SLOTS).contains(&self.stage_count) || self.active_stage >= self.stage_count {
             return Err("invalid DPI stage selection".to_owned());
         }
-        for stage in &self.stages[..self.stage_count] {
+        for stage in &self.stages {
             if !(50..=MAX_WRITE_DPI).contains(&stage.x) || !(50..=MAX_WRITE_DPI).contains(&stage.y)
             {
                 return Err(format!("DPI must be between 50 and {MAX_WRITE_DPI}"));
@@ -290,7 +303,9 @@ impl MouseConfig {
         if !LOD_OPTIONS.iter().any(|(_, v)| *v == self.lod) {
             return Err("unsupported lift-off distance".to_owned());
         }
-        if !SENSOR_MODES.iter().any(|(_, v)| *v == self.sensor_mode) {
+        if !SENSOR_MODES.iter().any(|(_, v)| *v == self.sensor_mode)
+            && self.sensor_mode != SENSOR_MODE_CORDED
+        {
             return Err("unsupported sensor mode".to_owned());
         }
         if self.performance_time == 0 {
@@ -306,9 +321,51 @@ impl MouseConfig {
     }
 
     /// Flash writes that turn `old` into `self`, each as `(address, bytes)`.
-    /// Only changed values are included.
+    /// Only changed values are included; untouched firmware values (such as
+    /// Corded sensor mode while wired) do not block unrelated edits.
     pub fn writes_from(&self, old: &MouseConfig) -> Result<Vec<(usize, Vec<u8>)>, String> {
-        self.validate()?;
+        if !(1..=DPI_SLOTS).contains(&self.stage_count) || self.active_stage >= self.stage_count {
+            return Err("invalid DPI stage selection".to_owned());
+        }
+        if !self.buttons.contains(&LEFT_CLICK) {
+            return Err("one button must stay Left click".to_owned());
+        }
+        if self.polling != old.polling && !POLLING_RATES.contains(&self.polling) {
+            return Err(format!("unsupported polling rate {} Hz", self.polling));
+        }
+        for (i, (new, was)) in self.stages.iter().zip(&old.stages).enumerate() {
+            let active = i < self.stage_count;
+            let changed = (new.x, new.y) != (was.x, was.y);
+            if (active || changed)
+                && (!(50..=MAX_WRITE_DPI).contains(&new.x)
+                    || !(50..=MAX_WRITE_DPI).contains(&new.y))
+            {
+                return Err(format!("DPI must be between 50 and {MAX_WRITE_DPI}"));
+            }
+        }
+        if self.key_response_ms != old.key_response_ms && self.key_response_ms > MAX_KEY_RESPONSE_MS
+        {
+            return Err(format!("key response must be 0–{MAX_KEY_RESPONSE_MS} ms"));
+        }
+        if self.lod != old.lod && !LOD_OPTIONS.iter().any(|(_, v)| *v == self.lod) {
+            return Err("unsupported lift-off distance".to_owned());
+        }
+        if self.sensor_mode != old.sensor_mode
+            && self.sensor_mode != SENSOR_MODE_CORDED
+            && !SENSOR_MODES.iter().any(|(_, v)| *v == self.sensor_mode)
+        {
+            return Err("unsupported sensor mode".to_owned());
+        }
+        if self.performance_time != old.performance_time && self.performance_time == 0 {
+            return Err("performance time can't be zero".to_owned());
+        }
+        if self.sleep_time != old.sleep_time && self.sleep_time == 0 {
+            return Err("sleep time can't be zero".to_owned());
+        }
+        if self.angle != old.angle && !ANGLE_RANGE.contains(&self.angle) {
+            return Err("angle must be between −30° and +30°".to_owned());
+        }
+
         let mut out = Vec::new();
         let mut byte = |at: usize, new: u8, was: u8| {
             if new != was {
@@ -316,7 +373,9 @@ impl MouseConfig {
             }
         };
         let rate = |hz| polling_code(hz).unwrap_or(0);
-        byte(addr::REPORT_RATE, rate(self.polling), rate(old.polling));
+        if self.polling != old.polling {
+            byte(addr::REPORT_RATE, rate(self.polling), rate(old.polling));
+        }
         byte(
             addr::STAGE_COUNT,
             self.stage_count as u8,
@@ -356,7 +415,10 @@ impl MouseConfig {
             self.performance_time,
             old.performance_time,
         );
-        byte(addr::SENSOR_MODE, self.sensor_mode, old.sensor_mode);
+        // Never write Corded mode (firmware sets it automatically when wired).
+        if self.sensor_mode != SENSOR_MODE_CORDED {
+            byte(addr::SENSOR_MODE, self.sensor_mode, old.sensor_mode);
+        }
         if self.angle != old.angle {
             // The original app always marks the angle as set alongside it.
             byte(addr::ANGLE, self.angle as u8, old.angle as u8);
@@ -433,7 +495,10 @@ pub fn polling_code(hz: u16) -> Option<u8> {
 /// axis (low = X, high = Y): bits 0-1 are the step mode (0 = 50 DPI,
 /// 1 or 2 = 100 DPI, 3 = 200 DPI) and bits 2-3 the high bits of the step
 /// count. DPI = `(count + 1) * step`.
-pub fn decode_dpi(e: &[u8]) -> (u32, u32) {
+pub fn decode_dpi(e: &[u8]) -> Result<(u32, u32), String> {
+    if e.len() < 4 || record_check([e[0], e[1], e[2]]) != e[3] {
+        return Err("DPI slot failed its check byte".to_owned());
+    }
     let axis = |lo: u8, nibble: u8| {
         let count = lo as u32 | ((nibble >> 2) as u32 & 0x03) << 8;
         let step = match nibble & 0x03 {
@@ -443,7 +508,7 @@ pub fn decode_dpi(e: &[u8]) -> (u32, u32) {
         };
         (count + 1) * step
     };
-    (axis(e[0], e[2] & 0x0F), axis(e[1], e[2] >> 4))
+    Ok((axis(e[0], e[2] & 0x0F), axis(e[1], e[2] >> 4)))
 }
 
 /// Inverse of `decode_dpi` for values `round_dpi` accepts: 50-DPI steps up
@@ -591,7 +656,9 @@ mod tests {
         assert_eq!(encode_dpi(2400, 2400), [0x2f, 0x2f, 0x00, 0xf7]);
         // The vendor's default top slot, as read from the user's mouse.
         assert_eq!(encode_dpi(42_000, 42_000), [0xa3, 0xa3, 0x55, 0xba]);
-        assert_eq!(decode_dpi(&[0xa3, 0xa3, 0x55, 0xba]), (42_000, 42_000));
+        assert_eq!(decode_dpi(&[0xa3, 0xa3, 0x55, 0xba]), Ok((42_000, 42_000)));
+        // Corrupt check byte must fail.
+        assert!(decode_dpi(&[0xa3, 0xa3, 0x55, 0x00]).is_err());
         // Sensor::WriteDPI for 3950: count = dpi / 50 - 1, high bits at 2-3 / 6-7.
         assert_eq!(encode_dpi(26_000, 26_000)[2], 0x88);
         for dpi in (50..=FINE_DPI_MAX)
@@ -599,11 +666,44 @@ mod tests {
             .chain((30_100..=MAX_WRITE_DPI).step_by(100))
         {
             assert_eq!(round_dpi(dpi), Ok(dpi));
-            assert_eq!(decode_dpi(&encode_dpi(dpi, dpi)), (dpi, dpi));
+            assert_eq!(decode_dpi(&encode_dpi(dpi, dpi)), Ok((dpi, dpi)));
         }
-        assert_eq!(decode_dpi(&encode_dpi(800, 30_500)), (800, 30_500));
+        assert_eq!(decode_dpi(&encode_dpi(800, 30_500)), Ok((800, 30_500)));
         assert_eq!(round_dpi(30_040), Ok(30_000));
         assert_eq!(round_dpi(30_060), Ok(30_100));
+    }
+
+    #[test]
+    fn wired_sensor_mode_does_not_block_writes() {
+        let mut old = MouseConfig::decode(&dump()).unwrap();
+        old.sensor_mode = SENSOR_MODE_CORDED;
+        assert!(old.validate().is_ok());
+
+        let mut new = old.clone();
+        new.polling = 1000;
+        let writes = new.writes_from(&old).unwrap();
+        assert_eq!(writes, vec![(addr::REPORT_RATE, vec![0x01, 0x54])]);
+
+        // Applying a wired-saved profile onto a wireless mouse skips SENSOR_MODE.
+        let wireless_old = MouseConfig::decode(&dump()).unwrap();
+        let writes = old.writes_from(&wireless_old).unwrap();
+        assert!(writes.is_empty());
+    }
+
+    #[test]
+    fn angle_disabled_decodes_zero() {
+        let mut flash = dump();
+        flash[addr::ANGLE] = (-10i8) as u8;
+        flash[addr::ANGLE + 1] = 0x55u8.wrapping_sub(flash[addr::ANGLE]);
+        // ANGLE_ENABLED stays 0 -> decoded angle must be 0.
+        let c = MouseConfig::decode(&flash).unwrap();
+        assert_eq!(c.angle, 0);
+
+        // Enable angle -> decoded angle becomes -10.
+        flash[addr::ANGLE_ENABLED] = 1;
+        flash[addr::ANGLE_ENABLED + 1] = 0x54;
+        let c = MouseConfig::decode(&flash).unwrap();
+        assert_eq!(c.angle, -10);
     }
 
     #[test]

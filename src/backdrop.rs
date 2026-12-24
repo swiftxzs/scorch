@@ -68,14 +68,16 @@ mod win32 {
                 (&dark as *const i32).cast(),
                 4,
             );
-            DwmExtendFrameIntoClientArea(hwnd, &margins);
-            // Fails (non-zero) before Windows 11 22H2.
-            DwmSetWindowAttribute(
+            // Fails (non-zero) before Windows 11 22H2. Only extend the glass
+            // frame into the client area once the system backdrop is accepted,
+            // so Windows 10 / Win11 21H2 keep a normal opaque client surface.
+            let backdrop_ok = DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_SYSTEMBACKDROP_TYPE,
                 (&kind as *const i32).cast(),
                 4,
-            ) == 0
+            ) == 0;
+            backdrop_ok && DwmExtendFrameIntoClientArea(hwnd, &margins) == 0
         }
     }
 }

@@ -227,9 +227,15 @@ mod win32 {
 
     impl WinHidDevice {
         pub fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+            if data.len() > self.output_len {
+                return Err(format!(
+                    "HID output report too large ({} bytes, device expects at most {})",
+                    data.len(),
+                    self.output_len
+                ));
+            }
             self.write_buf.fill(0);
-            let n = data.len().min(self.output_len);
-            self.write_buf[..n].copy_from_slice(&data[..n]);
+            self.write_buf[..data.len()].copy_from_slice(data);
 
             unsafe {
                 ResetEvent(self.write_event.0);
@@ -242,17 +248,25 @@ mod win32 {
                 h_event: self.write_event.0,
             };
             let mut written: u32 = 0;
+            // Overlapped WriteFile must pass NULL for lpNumberOfBytesWritten
+            // and retrieve the count through GetOverlappedResult.
             let ok = unsafe {
                 WriteFile(
                     self.handle.0,
                     self.write_buf.as_ptr(),
                     self.output_len as u32,
-                    &mut written,
+                    null_mut(),
                     &mut ov,
                 )
             };
             if ok != 0 {
-                return Ok(written as usize);
+                let res = unsafe { GetOverlappedResult(self.handle.0, &mut ov, &mut written, 1) };
+                return if res != 0 {
+                    Ok(written as usize)
+                } else {
+                    let e = unsafe { GetLastError() };
+                    Err(format!("WriteFile overlapped failed (Win32 error {e})"))
+                };
             }
             let err = unsafe { GetLastError() };
             if err != ERROR_IO_PENDING {
@@ -288,19 +302,26 @@ mod win32 {
                 h_event: self.read_event.0,
             };
             let mut read: u32 = 0;
+            // Overlapped ReadFile must pass NULL for lpNumberOfBytesRead and
+            // retrieve the count through GetOverlappedResult.
             let ok = unsafe {
                 ReadFile(
                     self.handle.0,
                     self.read_buf.as_mut_ptr(),
                     self.input_len as u32,
-                    &mut read,
+                    null_mut(),
                     &mut ov,
                 )
             };
             if ok != 0 {
-                let n = (read as usize).min(buf.len());
-                buf[..n].copy_from_slice(&self.read_buf[..n]);
-                return Ok(n);
+                let res = unsafe { GetOverlappedResult(self.handle.0, &mut ov, &mut read, 1) };
+                if res != 0 {
+                    let n = (read as usize).min(buf.len());
+                    buf[..n].copy_from_slice(&self.read_buf[..n]);
+                    return Ok(n);
+                }
+                let e = unsafe { GetLastError() };
+                return Err(format!("ReadFile overlapped failed (Win32 error {e})"));
             }
             let err = unsafe { GetLastError() };
             if err != ERROR_IO_PENDING {
@@ -399,44 +420,44 @@ mod win32 {
             }
         }
 
-        // Respect PID priority order (wireless receiver first, then wired).
-        let chosen = pids
-            .iter()
-            .find_map(|pid| candidates.iter().find(|c| c.pid == *pid))
-            .ok_or_else(|| "no VortexSeries IGNIX dongle or mouse found".to_owned())?;
-
-        let raw = unsafe {
-            CreateFileW(
-                chosen.path.as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                null(),
-                OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
-                null_mut(),
-            )
-        };
-        if raw == INVALID_HANDLE_VALUE || raw.is_null() {
-            let err = unsafe { GetLastError() };
-            return Err(format!("could not open HID device (Win32 error {err})"));
+        // Try matching interfaces in PID priority order, falling back across
+        // all candidates if an interface cannot be opened.
+        let mut last_err: Option<String> = None;
+        for &pid in pids {
+            for chosen in candidates.iter().filter(|c| c.pid == pid) {
+                let raw = unsafe {
+                    CreateFileW(
+                        chosen.path.as_ptr(),
+                        GENERIC_READ | GENERIC_WRITE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        null(),
+                        OPEN_EXISTING,
+                        FILE_FLAG_OVERLAPPED,
+                        null_mut(),
+                    )
+                };
+                if raw == INVALID_HANDLE_VALUE || raw.is_null() {
+                    let err = unsafe { GetLastError() };
+                    last_err = Some(format!("could not open HID device (Win32 error {err})"));
+                    continue;
+                }
+                let handle = OwnedHandle(raw);
+                let read_event = create_event()?;
+                let write_event = create_event()?;
+                let dev = WinHidDevice {
+                    handle,
+                    read_event,
+                    write_event,
+                    input_len: chosen.input_len,
+                    output_len: chosen.output_len,
+                    read_buf: vec![0u8; chosen.input_len],
+                    write_buf: vec![0u8; chosen.output_len],
+                };
+                return Ok((dev, chosen.pid, chosen.serial.clone()));
+            }
         }
-        let handle = OwnedHandle(raw);
 
-        let read_event = create_event()?;
-        let write_event = create_event()?;
-        let input_len = chosen.input_len.max(17);
-        let output_len = chosen.output_len.max(17);
-
-        let dev = WinHidDevice {
-            handle,
-            read_event,
-            write_event,
-            input_len,
-            output_len,
-            read_buf: vec![0u8; input_len],
-            write_buf: vec![0u8; output_len],
-        };
-        Ok((dev, chosen.pid, chosen.serial.clone()))
+        Err(last_err.unwrap_or_else(|| "no VortexSeries IGNIX dongle or mouse found".to_owned()))
     }
 
     fn create_event() -> Result<OwnedHandle, String> {
@@ -462,14 +483,15 @@ mod win32 {
         if required <= 4 || required > 4096 {
             return None;
         }
-        let mut buf = vec![0u8; required as usize];
+        // Use a u32 buffer so the allocation meets SP_DEVICE_INTERFACE_DETAIL_DATA_W
+        // 4-byte alignment requirements.
+        let mut buf = vec![0u32; (required as usize).div_ceil(4)];
         // Win32 SP_DEVICE_INTERFACE_DETAIL_DATA_W cbSize is 8 on 64-bit, 6 on 32-bit.
-        let cb_size: u32 = if cfg!(target_pointer_width = "64") {
+        buf[0] = if cfg!(target_pointer_width = "64") {
             8
         } else {
             6
         };
-        buf[..4].copy_from_slice(&cb_size.to_ne_bytes());
         let ok = unsafe {
             SetupDiGetDeviceInterfaceDetailW(
                 dev_info,
@@ -483,13 +505,17 @@ mod win32 {
         if ok == 0 {
             return None;
         }
-        let mut path: Vec<u16> = buf[4..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_ne_bytes([c[0], c[1]]))
-            .collect();
-        if path.last() != Some(&0) {
+        let byte_len = (required as usize).saturating_sub(4);
+        let mut path = Vec::with_capacity(byte_len / 2 + 1);
+        for &word in &buf[1..] {
+            let b = word.to_ne_bytes();
+            path.push(u16::from_ne_bytes([b[0], b[1]]));
+            path.push(u16::from_ne_bytes([b[2], b[3]]));
+        }
+        path.truncate(byte_len / 2);
+        if let Some(nul) = path.iter().position(|&c| c == 0) {
+            path.truncate(nul + 1);
+        } else {
             path.push(0);
         }
         Some(path)
@@ -535,7 +561,11 @@ mod win32 {
         unsafe {
             HidD_FreePreparsedData(preparsed);
         }
-        if status != HIDP_STATUS_SUCCESS || caps.usage_page != usage_page {
+        if status != HIDP_STATUS_SUCCESS
+            || caps.usage_page != usage_page
+            || caps.input_report_byte_length < 17
+            || caps.output_report_byte_length < 17
+        {
             return None;
         }
 
