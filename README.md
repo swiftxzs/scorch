@@ -4,7 +4,7 @@ Unofficial, 100% pure-Rust Windows settings app for the **VortexSeries IGNIX Xtr
 
 Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or USB cable) using native Win32 HID APIs (`hid.dll`, `setupapi.dll`, `kernel32.dll`) with no C dependencies, no background service, and no telemetry. Only changed settings are written to the mouse's flash memory, and every write is read back and compared before updating the UI.
 
-![Scorch overview](docs/overview.png?v=1.1.0)
+![Scorch overview](docs/overview.png?v=1.1.1)
 
 > **Unofficial.** Scorch is an independent project. It is not made, endorsed, or supported by VortexSeries. Settings are written directly to the mouse's flash memory; use at your own risk.
 
@@ -20,7 +20,7 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 - **Profiles:** save your current mouse configuration as named presets (e.g., *Desktop*, *FPS*) in `%LOCALAPPDATA%\Scorch\profiles\` and switch between them in one click using diffed flash writes.
 
 ### DPI & Sensor
-- **DPI Stages (1–8):** configure how many stages the mouse cycles through (`1` to `8`), pick the active stage, and assign a custom RGB stage colour to each slot.
+- **DPI Stages (1–8):** configure how many stages the mouse cycles through (`1` to `8`), pick the active stage, and assign a custom RGB stage color to each slot.
 - **Independent or Linked X/Y DPI:** edit X and Y together (`Same X and Y`) or independently. Supports the full PAW3950 range:
   - `50`–`30,000` DPI in `50`-DPI steps
   - `30,100`–`42,000` DPI in `100`-DPI steps
@@ -51,14 +51,14 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 - **Sensor Angle Tuning:** `−30°` to `+30°` in `1°` steps with a live rotated mouse outline preview and one-click reset to `0°`.
 
 ### Macros
-- Three-column editor: local macro library, step sequence table (virtualised scrolling for large macros), and step/macro inspector.
+- Three-column editor: local macro library, step sequence table (virtualized scrolling for large macros), and step/macro inspector.
 - Step operations: add delay, add key press, duplicate, reorder up/down, delete, rename, and delete macro (with optional confirmation dialog).
 - Supports all 4 playback modes: `Default` (`0xFF`), `Toggle` (`0xFE`), `Hold` (`0xFD`), and `Repeat` (`1`–`250` times).
 - Full USB HID key picker grouped by Control, Letters, Digits, Function, Navigation, Numpad, and Symbols, with per-step hold time (`1`–`600,000 ms`) and key-up marker flag.
 - **Import / Export:**
   - Vendor line-oriented `.ini` format (import single, export single, or export entire library to a folder).
   - Vendor binary `Compx` container format (import/export, including automatic repair of the vendor app's legacy UTF-16 marker bug).
-  - Import files are bounded to 4 MB and 10,000 steps; key tokens and filenames are sanitised to prevent injection or Windows reserved-name collisions.
+  - Import files are bounded to 4 MB and 10,000 steps; key tokens and filenames are sanitized to prevent injection or Windows reserved-name collisions.
 - *Note:* macros are stored locally on the PC; uploading macros to the mouse's flash is not supported yet.
 
 ### Connectivity, Safety & Desktop Integration
@@ -66,7 +66,7 @@ Scorch communicates directly with the mouse over USB HID (2.4 GHz receiver or US
 - **System tray & low-battery alerts:** optional native Windows system tray icon (`Shell_NotifyIconW`, automatically restored after Explorer restarts) showing live battery % on hover and sending a Windows warning notification when wireless battery drops to 15% or below.
 - **Automatic reconnection:** recovers automatically when the mouse sleeps, wakes, is unplugged, or switches between USB cable and 2.4 GHz receiver (including switching to USB cable while the 2.4 GHz receiver remains plugged in).
 - **Simulated mode:** when no hardware is connected, Scorch runs against an in-process simulated mouse (can be toggled offline/online in Settings) and switches automatically once a real receiver or cable is plugged in.
-- **Diffed & verified flash writes:** validates every field before sending, writes only changed addresses, checks the device echo, and reads every written byte back from flash to confirm.
+- **Diffed & verified flash writes:** validates every field (including DPI record check bytes) before sending, writes only changed addresses, checks the device echo, reads every written byte back from flash to confirm, and keeps unsaved edits intact if a write fails.
 - **Keyboard shortcuts:** `Ctrl+S` saves the active macro on the Macros page, or applies pending changes on device settings pages.
 - **Windows 11 Mica backdrop:** applies native DWM Mica transparency on Windows 11 22H2+ via `dwmapi.dll`, falling back cleanly to a solid dark surface on Windows 10.
 - **Atomic local storage:** saves macros, `catalog.json`, and `settings.json` in `%LOCALAPPDATA%\Scorch` using write-then-rename atomic replacement, and migrates older `%LOCALAPPDATA%\IGNIX Xtreme Replica` folders automatically.
@@ -124,7 +124,7 @@ Both the 2.4 GHz receiver (`VID 0x3554`, `PID 0xF517`) and wired mouse (`VID 0x3
 
 ### Flash Memory Map (`0x00..0xC1`)
 
-Single-byte settings are stored as `[value, 0x55 − value]`. 4-byte records (DPI slots, stage colours, button functions) end with `0x55 − sum(first three bytes)`.
+Single-byte settings are stored as `[value, 0x55 − value]`. 4-byte records (DPI slots, stage colors, button functions) end with `0x55 − sum(first three bytes)`.
 
 | Address | Size | Setting |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ Single-byte settings are stored as `[value, 0x55 − value]`. 4-byte records (DP
 | `0x08` | 2 B | 20K FPS scanning (`0`/`1`) |
 | `0x0A` | 2 B | Lift-off distance (`3`=0.7 mm, `1`=1 mm, `2`=2 mm) |
 | `0x0C` | 32 B | 8 × 4-byte DPI slots (`[x_lo, y_lo, ex, chk]`, PAW3950 step encoding) |
-| `0x2C` | 32 B | 8 × 4-byte stage RGB colours (`[r, g, b, chk]`) |
+| `0x2C` | 32 B | 8 × 4-byte stage RGB colors (`[r, g, b, chk]`) |
 | `0x60` | 20 B | 5 × 4-byte button assignments (`[kind, hi, lo, chk]`) |
 | `0xA9` | 2 B | Key response debounce (`0..=15` ms) |
 | `0xAB` | 2 B | Motion sync (`0`/`1`) |
