@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Scorch wireless mouse optical sensor mark">
+  <defs>
+    <linearGradient id="plate" x2=".8" y2="1">
+      <stop stop-color="#381915"/><stop offset="1" stop-color="#0e090b"/>
+    </linearGradient>
+    <linearGradient id="ember" x2="1" y2="1">
+      <stop stop-color="#fff4e8"/><stop offset=".48" stop-color="#ff9952"/><stop offset="1" stop-color="#e03e4b"/>
+    </linearGradient>
+    <pattern id="mesh" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M0 16V0H16" stroke="#b85d47" stroke-opacity=".22" fill="none"/>
+    </pattern>
+  </defs>
+  <rect x="2" y="2" width="156" height="156" rx="37" fill="url(#plate)" stroke="#6e352b" stroke-width="2"/>
+  <rect x="9" y="9" width="142" height="142" rx="31" fill="url(#mesh)"/>
+  <!-- Optical crosshair guides -->
+  <path d="M26 80H134M80 24V136" stroke="#8c4637" stroke-opacity=".55" stroke-width="2" stroke-dasharray="4 5"/>
+  <!-- Mouse silhouette dark halo -->
+  <path d="M80 28C104 28 118 46 118 76V98C118 122 102 134 80 134C58 134 42 122 42 98V76C42 46 56 28 80 28Z" fill="#0e090b" stroke="#0e090b" stroke-width="14"/>
+  <!-- Mouse shell outline -->
+  <path d="M80 30C103 30 116 47 116 76V98C116 120 101 132 80 132C59 132 44 120 44 98V76C44 47 57 30 80 30Z" fill="#1a1012" stroke="url(#ember)" stroke-width="6"/>
+  <!-- Left/Right button seam & scroll wheel -->
+  <path d="M46 70H114M80 32V70" stroke="url(#ember)" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="75" y="42" width="10" height="20" rx="5" fill="#ffbd59" stroke="#0e090b" stroke-width="2.5"/>
+  <!-- PAW3950 optical sensor core -->
+  <circle cx="80" cy="98" r="14" fill="none" stroke="#ff9952" stroke-opacity=".6" stroke-width="2.5"/>
+  <circle cx="80" cy="98" r="7" fill="#ffbd59" stroke="#0e090b" stroke-width="3"/>
+</svg>

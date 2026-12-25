@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="392" viewBox="0 62 1200 392" role="img" aria-labelledby="title desc">
+  <title id="title">Scorch · Pure-Rust settings app for the IGNIX F7 Extreme</title>
+  <desc id="desc">Schematic illustrations of PAW3950 DPI stages and 8000 Hz polling, ±30 degree sensor angle tuning with 5 button mappings, and verified 17-byte USB HID flash writes.</desc>
+  <style>
+    text {font-family: "Segoe UI", Arial, sans-serif; fill:#fff4ee}
+    .mono {font: 17px Consolas, monospace; fill:#d4a599}
+    .small {font: 13px Consolas, monospace; fill:#d4a599}
+    .product {font-size:30px; font-weight:600}
+    .structure {stroke:#ff8f52; stroke-width:2; fill:none; stroke-linejoin:round}
+    .fine {stroke:#7d443b; stroke-width:1.4; fill:none}
+    .hot {fill:#ffbf62; stroke:#ffbf62}
+    @media (prefers-reduced-motion:no-preference) {
+      #stagehi {animation: stage 5s steps(4,end) infinite}
+      #mouseangle {animation: tilt 4.5s ease-in-out infinite; transform-origin: 600px 236px}
+      #hidpkt {animation: hidflow 3.2s linear infinite}
+    }
+    @keyframes stage {
+      0%{transform:translateX(0px)}
+      25%{transform:translateX(44px)}
+      50%{transform:translateX(88px)}
+      75%{transform:translateX(132px)}
+      100%{transform:translateX(0px)}
+    }
+    @keyframes tilt {0%,100%{transform:rotate(-13deg)} 50%{transform:rotate(13deg)}}
+    @keyframes hidflow {0%{transform:translateX(-58px);opacity:0} 15%,85%{opacity:1} 100%{transform:translateX(58px);opacity:0}}
+  </style>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 24V0H24" stroke="#2c1a1c" fill="none"/>
+    </pattern>
+  </defs>
+
+  <rect y="62" width="1200" height="392" rx="18" fill="#130b0d"/>
+  <rect y="96" width="1200" height="265" fill="url(#grid)"/>
+  <path stroke="#4a2b2d" d="M0 361H1200M400 90V426M800 90V426"/>
+
+  <g class="mono" style="letter-spacing:2px">
+    <text x="28" y="99" style="fill:#ffbf62">01 / PAW3950</text>
+    <text x="428" y="99" style="fill:#ffbf62">02 / ANGLE TUNE</text>
+    <text x="828" y="99" style="fill:#ffbf62">03 / VERIFIED HID</text>
+  </g>
+
+  <!-- Panel 1: DPI Stage Bars & Polling Rate -->
+  <g transform="translate(56 140)">
+    <path class="fine" d="M0 170H288M0 120H288M0 70H288"/>
+    <!-- 6 DPI stage bars -->
+    <rect x="20" y="132" width="30" height="38" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
+    <rect x="64" y="108" width="30" height="62" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
+    <rect x="108" y="84" width="30" height="86" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
+    <rect x="152" y="64" width="30" height="106" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
+    <rect x="196" y="44" width="30" height="126" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
+    <rect x="240" y="28" width="30" height="142" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
+    <!-- Active highlight indicator under bars -->
+    <g id="stagehi">
+      <rect x="20" y="176" width="30" height="6" rx="3" fill="#ffbf62"/>
+      <circle cx="35" cy="18" r="5" fill="#ffbf62"/>
+    </g>
+    <g class="small" text-anchor="middle">
+      <text x="35" y="198">400</text><text x="79" y="198">800</text><text x="123" y="198">1.6K</text>
+      <text x="167" y="198">3.2K</text><text x="211" y="198">12K</text><text x="255" y="198">42K</text>
+    </g>
+    <text x="284" y="16" text-anchor="end" class="small" style="fill:#ffbf62">8000 Hz · 0.125 ms</text>
+  </g>
+
+  <!-- Panel 2: Sensor Angle Tuning & Mouse Silhouette -->
+  <g>
+    <!-- Protractor reference -->
+    <path class="fine" d="M510 236H690M600 132V340" stroke-dasharray="4 5"/>
+    <path class="fine" d="M532 162A96 96 0 0 1 668 162"/>
+    <text x="514" y="156" class="small">-30°</text>
+    <text x="662" y="156" class="small">+30°</text>
+    <g id="mouseangle">
+      <path d="M600 164C626 164 640 184 640 218V254C640 282 624 298 600 298C576 298 560 282 560 254V218C560 184 574 164 600 164Z" fill="#211214" stroke="#ff8f52" stroke-width="2.4"/>
+      <path class="structure" d="M562 214H638M600 166V214"/>
+      <rect x="595" y="178" width="10" height="22" rx="5" fill="#ffbf62"/>
+      <!-- Sensor axis & reticle -->
+      <path d="M600 144V316" stroke="#ffbf62" stroke-opacity=".55" stroke-width="1.5"/>
+      <circle cx="600" cy="248" r="10" fill="none" stroke="#ffbf62" stroke-width="1.8"/>
+      <circle cx="600" cy="248" r="3" fill="#ffbf62"/>
+      <!-- Side buttons -->
+      <rect x="556" y="218" width="4" height="16" rx="2" fill="#ffbf62"/>
+      <rect x="556" y="240" width="4" height="16" rx="2" fill="#ffbf62"/>
+    </g>
+  </g>
+
+  <!-- Panel 3: Verified 17-byte USB HID Flash Write -->
+  <g transform="translate(838 156)">
+    <!-- Host PC box -->
+    <rect x="10" y="20" width="104" height="106" rx="10" fill="#211214" stroke="#ff8f52" stroke-width="2"/>
+    <text x="62" y="64" text-anchor="middle" class="mono" style="fill:#fff4ee">Win32</text>
+    <text x="62" y="88" text-anchor="middle" class="small">hid.dll</text>
+    <text x="62" y="108" text-anchor="middle" class="small" style="fill:#ffbf62">17 B</text>
+    <!-- Bidirectional HID wire -->
+    <path class="fine" d="M114 62H214M114 84H214"/>
+    <g id="hidpkt">
+      <rect x="150" y="55" width="26" height="14" rx="4" fill="#ffbf62"/>
+    </g>
+    <!-- Mouse Flash / 2.4 GHz receiver -->
+    <rect x="214" y="20" width="110" height="106" rx="10" fill="#211214" stroke="#ffbf62" stroke-width="2"/>
+    <text x="269" y="58" text-anchor="middle" class="mono" style="fill:#ffbf62">FLASH</text>
+    <text x="269" y="82" text-anchor="middle" class="small">0x55 chk</text>
+    <rect x="232" y="94" width="74" height="20" rx="5" fill="#2c1d12" stroke="#ffbf62" stroke-width="1.3"/>
+    <text x="269" y="108" text-anchor="middle" class="small" style="fill:#ffbf62">verified</text>
+  </g>
+
+  <g text-anchor="middle">
+    <text x="200" y="401" class="product">PAW3950 Sensor</text><text x="200" y="430" class="mono">Up to 42K DPI · 8K Hz</text>
+    <text x="600" y="401" class="product">Buttons &amp; Angle</text><text x="600" y="430" class="mono">5-key map · ±30° tune</text>
+    <text x="1000" y="401" class="product">Verified Flash</text><text x="1000" y="430" class="mono">Diffed HID read-back</text>
+  </g>
+</svg>
