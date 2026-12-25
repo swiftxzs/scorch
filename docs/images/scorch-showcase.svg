@@ -1,111 +1,269 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="392" viewBox="0 62 1200 392" role="img" aria-labelledby="title desc">
-  <title id="title">Scorch · Pure-Rust settings app for the IGNIX F7 Extreme</title>
-  <desc id="desc">Schematic illustrations of PAW3950 DPI stages and 8000 Hz polling, ±30 degree sensor angle tuning with 5 button mappings, and verified 17-byte USB HID flash writes.</desc>
-  <style>
-    text {font-family: "Segoe UI", Arial, sans-serif; fill:#fff4ee}
-    .mono {font: 17px Consolas, monospace; fill:#d4a599}
-    .small {font: 13px Consolas, monospace; fill:#d4a599}
-    .product {font-size:30px; font-weight:600}
-    .structure {stroke:#ff8f52; stroke-width:2; fill:none; stroke-linejoin:round}
-    .fine {stroke:#7d443b; stroke-width:1.4; fill:none}
-    .hot {fill:#ffbf62; stroke:#ffbf62}
-    @media (prefers-reduced-motion:no-preference) {
-      #stagehi {animation: stage 5s steps(4,end) infinite}
-      #mouseangle {animation: tilt 4.5s ease-in-out infinite; transform-origin: 600px 236px}
-      #hidpkt {animation: hidflow 3.2s linear infinite}
-    }
-    @keyframes stage {
-      0%{transform:translateX(0px)}
-      25%{transform:translateX(44px)}
-      50%{transform:translateX(88px)}
-      75%{transform:translateX(132px)}
-      100%{transform:translateX(0px)}
-    }
-    @keyframes tilt {0%,100%{transform:rotate(-13deg)} 50%{transform:rotate(13deg)}}
-    @keyframes hidflow {0%{transform:translateX(-58px);opacity:0} 15%,85%{opacity:1} 100%{transform:translateX(58px);opacity:0}}
-  </style>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc">
+  <title id="title">Scorch · Native Rust precision configurator for IGNIX F7 Extreme</title>
+  <desc id="desc">Precision telemetry showcase of the IGNIX F7 Extreme mouse rotating inside a calibrated ±30 degree sensor protractor, alongside live PAW3950 DPI stage telemetry and 17-byte verified USB HID flash write echoes.</desc>
   <defs>
-    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M0 24V0H24" stroke="#2c1a1c" fill="none"/>
+    <radialGradient id="emberGlow" cx="30%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#ee6352" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#ee6352" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#101114" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mouseShell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2c191a"/>
+      <stop offset="48%" stop-color="#1d1316"/>
+      <stop offset="100%" stop-color="#140f12"/>
+    </linearGradient>
+    <linearGradient id="mouseRim" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ff8a7a"/>
+      <stop offset="50%" stop-color="#ee6352"/>
+      <stop offset="100%" stop-color="#7c2f2a"/>
+    </linearGradient>
+    <linearGradient id="activeBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff8373"/>
+      <stop offset="100%" stop-color="#c94032"/>
+    </linearGradient>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="0.85" fill="#2a2d36"/>
     </pattern>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <clipPath id="busClip">
+      <rect x="874" y="268" width="150" height="44"/>
+    </clipPath>
   </defs>
 
-  <rect y="62" width="1200" height="392" rx="18" fill="#130b0d"/>
-  <rect y="96" width="1200" height="265" fill="url(#grid)"/>
-  <path stroke="#4a2b2d" d="M0 361H1200M400 90V426M800 90V426"/>
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      fill: #f3f4f6;
+    }
+    .mono {
+      font-family: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; fill: #f5f6f8; }
+    .sub { font-size: 13px; fill: #9ca3af; }
+    .val { font-size: 13px; font-weight: 600; fill: #f3f4f6; }
+    .dim { font-size: 11.5px; fill: #8c94a3; }
+    .accent { fill: #ee6352; }
+    .ok { fill: #4ade80; }
 
-  <g class="mono" style="letter-spacing:2px">
-    <text x="28" y="99" style="fill:#ffbf62">01 / PAW3950</text>
-    <text x="428" y="99" style="fill:#ffbf62">02 / ANGLE TUNE</text>
-    <text x="828" y="99" style="fill:#ffbf62">03 / VERIFIED HID</text>
+    @media (prefers-reduced-motion: no-preference) {
+      #mousePivot {
+        transform-origin: 332px 222px;
+        animation: angleSweep 6.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      #sensorPing {
+        transform-origin: 332px 236px;
+        animation: reticlePulse 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      }
+      #stageGlide {
+        animation: dpiGlide 7.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      }
+      #hidTx {
+        animation: txFlow 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+      #hidRx {
+        animation: rxFlow 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+      #verifyPulse {
+        animation: verifyFlash 3.6s ease-out infinite;
+      }
+    }
+
+    @keyframes angleSweep {
+      0%, 100% { transform: rotate(-14deg); }
+      50% { transform: rotate(14deg); }
+    }
+    @keyframes reticlePulse {
+      0% { transform: scale(0.85); opacity: 0.75; }
+      70% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    @keyframes dpiGlide {
+      0%, 16% { transform: translateX(0px); }
+      22%, 38% { transform: translateX(62px); }
+      44%, 62% { transform: translateX(124px); }
+      68%, 84% { transform: translateX(186px); }
+      90%, 100% { transform: translateX(0px); }
+    }
+    @keyframes txFlow {
+      0% { transform: translateX(-36px); opacity: 0; }
+      12% { opacity: 1; }
+      44% { transform: translateX(126px); opacity: 1; }
+      50%, 100% { transform: translateX(140px); opacity: 0; }
+    }
+    @keyframes rxFlow {
+      0%, 50% { transform: translateX(136px); opacity: 0; }
+      58% { opacity: 1; }
+      88% { transform: translateX(-26px); opacity: 1; }
+      95%, 100% { transform: translateX(-36px); opacity: 0; }
+    }
+    @keyframes verifyFlash {
+      0%, 46% { opacity: 0.45; }
+      56%, 78% { opacity: 1; }
+      100% { opacity: 0.45; }
+    }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="1200" height="400" rx="18" fill="#101114"/>
+  <rect width="1200" height="400" rx="18" fill="url(#dotGrid)" opacity="0.65"/>
+  <rect width="1200" height="400" rx="18" fill="url(#emberGlow)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="398.5" rx="17.25" fill="none" stroke="#262932" stroke-width="1.5"/>
+
+  <!-- Left Hero Zone: Calibrated Sensor Angle & IGNIX F7 Extreme -->
+  <rect x="28" y="28" width="608" height="344" rx="14" fill="#15171c" stroke="#252831" stroke-width="1.25"/>
+
+  <!-- Top bar inside left hero -->
+  <text x="52" y="64" class="title">Sensor Angle &amp; Tracking</text>
+  <text x="52" y="84" class="sub">IGNIX F7 Extreme · PAW3950 · 20K FPS scan</text>
+
+  <!-- Live spec pill top-right of left hero -->
+  <rect x="466" y="44" width="146" height="28" rx="7" fill="#1c1f26" stroke="#2c303b"/>
+  <circle cx="481" cy="58" r="3.5" fill="#4ade80"/>
+  <text x="492" y="62" class="mono dim" style="fill:#d1d5db">8000 Hz · 0.125ms</text>
+
+  <!-- Calibrated Protractor Arc & Axis -->
+  <g transform="translate(332, 222)">
+    <!-- Subtle reference rings -->
+    <circle r="112" fill="none" stroke="#232630" stroke-width="1" stroke-dasharray="3 5"/>
+    <circle r="82" fill="none" stroke="#1f222b" stroke-width="1"/>
+    <!-- Crosshair axes -->
+    <line x1="-132" y1="0" x2="132" y2="0" stroke="#232630" stroke-width="1"/>
+    <line x1="0" y1="-122" x2="0" y2="112" stroke="#232630" stroke-width="1"/>
+    <!-- Top protractor arc (-30 to +30 deg, r=112) -->
+    <path d="M -56 -97 A 112 112 0 0 1 56 -97" fill="none" stroke="#ee6352" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round"/>
+    <!-- Degree ticks -->
+    <g stroke="#6b7280" stroke-width="1.4">
+      <line x1="0" y1="-106" x2="0" y2="-118"/>
+      <line x1="-29" y1="-108.2" x2="-31.6" y2="-116.5"/>
+      <line x1="29" y1="-108.2" x2="31.6" y2="-116.5"/>
+      <line x1="-56" y1="-97" x2="-61" y2="-105.5" stroke="#ee6352"/>
+      <line x1="56" y1="-97" x2="61" y2="-105.5" stroke="#ee6352"/>
+    </g>
+    <text x="-72" y="-104" text-anchor="end" class="mono dim" style="fill:#ee6352">-30°</text>
+    <text x="0" y="-124" text-anchor="middle" class="mono dim">0°</text>
+    <text x="72" y="-104" text-anchor="start" class="mono dim" style="fill:#ee6352">+30°</text>
   </g>
 
-  <!-- Panel 1: DPI Stage Bars & Polling Rate -->
-  <g transform="translate(56 140)">
-    <path class="fine" d="M0 170H288M0 120H288M0 70H288"/>
-    <!-- 6 DPI stage bars -->
-    <rect x="20" y="132" width="30" height="38" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
-    <rect x="64" y="108" width="30" height="62" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
-    <rect x="108" y="84" width="30" height="86" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
-    <rect x="152" y="64" width="30" height="106" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
-    <rect x="196" y="44" width="30" height="126" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
-    <rect x="240" y="28" width="30" height="142" rx="4" fill="#2a1618" stroke="#ff8f52" stroke-width="1.8"/>
-    <!-- Active highlight indicator under bars -->
-    <g id="stagehi">
-      <rect x="20" y="176" width="30" height="6" rx="3" fill="#ffbf62"/>
-      <circle cx="35" cy="18" r="5" fill="#ffbf62"/>
-    </g>
-    <g class="small" text-anchor="middle">
-      <text x="35" y="198">400</text><text x="79" y="198">800</text><text x="123" y="198">1.6K</text>
-      <text x="167" y="198">3.2K</text><text x="211" y="198">12K</text><text x="255" y="198">42K</text>
-    </g>
-    <text x="284" y="16" text-anchor="end" class="small" style="fill:#ffbf62">8000 Hz · 0.125 ms</text>
-  </g>
+  <!-- Rotating Sculpted Mouse Silhouette & Sensor Axis -->
+  <g id="mousePivot">
+    <!-- Projected optical axis line -->
+    <line x1="332" y1="116" x2="332" y2="324" stroke="#ee6352" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="4 4"/>
+    <polygon points="332,112 327,122 337,122" fill="#ee6352"/>
 
-  <!-- Panel 2: Sensor Angle Tuning & Mouse Silhouette -->
-  <g>
-    <!-- Protractor reference -->
-    <path class="fine" d="M510 236H690M600 132V340" stroke-dasharray="4 5"/>
-    <path class="fine" d="M532 162A96 96 0 0 1 668 162"/>
-    <text x="514" y="156" class="small">-30°</text>
-    <text x="662" y="156" class="small">+30°</text>
-    <g id="mouseangle">
-      <path d="M600 164C626 164 640 184 640 218V254C640 282 624 298 600 298C576 298 560 282 560 254V218C560 184 574 164 600 164Z" fill="#211214" stroke="#ff8f52" stroke-width="2.4"/>
-      <path class="structure" d="M562 214H638M600 166V214"/>
-      <rect x="595" y="178" width="10" height="22" rx="5" fill="#ffbf62"/>
-      <!-- Sensor axis & reticle -->
-      <path d="M600 144V316" stroke="#ffbf62" stroke-opacity=".55" stroke-width="1.5"/>
-      <circle cx="600" cy="248" r="10" fill="none" stroke="#ffbf62" stroke-width="1.8"/>
-      <circle cx="600" cy="248" r="3" fill="#ffbf62"/>
-      <!-- Side buttons -->
-      <rect x="556" y="218" width="4" height="16" rx="2" fill="#ffbf62"/>
-      <rect x="556" y="240" width="4" height="16" rx="2" fill="#ffbf62"/>
+    <!-- Mouse body -->
+    <g filter="url(#softShadow)">
+      <path d="M 332 142 C 362 142, 380 166, 380 208 L 378 258 C 377 292, 359 310, 332 310 C 305 310, 287 292, 286 258 L 284 208 C 284 166, 302 142, 332 142 Z"
+            fill="url(#mouseShell)" stroke="url(#mouseRim)" stroke-width="2"/>
+      <!-- Button split line & palm seam -->
+      <path d="M 285 206 Q 332 200 379 206" fill="none" stroke="#ee6352" stroke-opacity="0.4" stroke-width="1.4"/>
+      <line x1="332" y1="143" x2="332" y2="202" stroke="#ee6352" stroke-opacity="0.55" stroke-width="1.4"/>
+      <!-- Scroll wheel -->
+      <rect x="326.5" y="160" width="11" height="28" rx="5.5" fill="#101114" stroke="#ee6352" stroke-width="1.5"/>
+      <line x1="329" y1="168" x2="335" y2="168" stroke="#9ca3af" stroke-width="1.2"/>
+      <line x1="329" y1="174" x2="335" y2="174" stroke="#9ca3af" stroke-width="1.2"/>
+      <line x1="329" y1="180" x2="335" y2="180" stroke="#9ca3af" stroke-width="1.2"/>
+      <!-- Side buttons (left edge) -->
+      <rect x="280" y="208" width="4.5" height="20" rx="2.2" fill="#ee6352"/>
+      <rect x="280" y="234" width="4.5" height="20" rx="2.2" fill="#ee6352" fill-opacity="0.72"/>
+      <!-- Optical sensor lens reticle -->
+      <circle cx="332" cy="236" r="14" fill="#101114" fill-opacity="0.65" stroke="#ee6352" stroke-width="1.5"/>
+      <circle id="sensorPing" cx="332" cy="236" r="14" fill="none" stroke="#ee6352" stroke-width="1.5"/>
+      <circle cx="332" cy="236" r="3.5" fill="#ee6352"/>
     </g>
   </g>
 
-  <!-- Panel 3: Verified 17-byte USB HID Flash Write -->
-  <g transform="translate(838 156)">
-    <!-- Host PC box -->
-    <rect x="10" y="20" width="104" height="106" rx="10" fill="#211214" stroke="#ff8f52" stroke-width="2"/>
-    <text x="62" y="64" text-anchor="middle" class="mono" style="fill:#fff4ee">Win32</text>
-    <text x="62" y="88" text-anchor="middle" class="small">hid.dll</text>
-    <text x="62" y="108" text-anchor="middle" class="small" style="fill:#ffbf62">17 B</text>
-    <!-- Bidirectional HID wire -->
-    <path class="fine" d="M114 62H214M114 84H214"/>
-    <g id="hidpkt">
-      <rect x="150" y="55" width="26" height="14" rx="4" fill="#ffbf62"/>
-    </g>
-    <!-- Mouse Flash / 2.4 GHz receiver -->
-    <rect x="214" y="20" width="110" height="106" rx="10" fill="#211214" stroke="#ffbf62" stroke-width="2"/>
-    <text x="269" y="58" text-anchor="middle" class="mono" style="fill:#ffbf62">FLASH</text>
-    <text x="269" y="82" text-anchor="middle" class="small">0x55 chk</text>
-    <rect x="232" y="94" width="74" height="20" rx="5" fill="#2c1d12" stroke="#ffbf62" stroke-width="1.3"/>
-    <text x="269" y="108" text-anchor="middle" class="small" style="fill:#ffbf62">verified</text>
+  <!-- Left Hero Footer Readout -->
+  <g transform="translate(52, 344)">
+    <text x="0" y="0" class="mono dim">5 programmable buttons · Left-click guard · 0–15 ms debounce</text>
+    <text x="560" y="0" text-anchor="end" class="mono dim" style="fill:#d1d5db">LOD 1.0 mm</text>
   </g>
 
-  <g text-anchor="middle">
-    <text x="200" y="401" class="product">PAW3950 Sensor</text><text x="200" y="430" class="mono">Up to 42K DPI · 8K Hz</text>
-    <text x="600" y="401" class="product">Buttons &amp; Angle</text><text x="600" y="430" class="mono">5-key map · ±30° tune</text>
-    <text x="1000" y="401" class="product">Verified Flash</text><text x="1000" y="430" class="mono">Diffed HID read-back</text>
+  <!-- Right Top Panel: PAW3950 DPI Stages -->
+  <rect x="656" y="28" width="516" height="170" rx="14" fill="#15171c" stroke="#252831" stroke-width="1.25"/>
+  <text x="680" y="60" class="title" style="font-size:18px">PAW3950 DPI Stages</text>
+  <text x="1148" y="60" text-anchor="end" class="mono dim" style="fill:#ee6352">50–42,000 DPI · X/Y</text>
+
+  <!-- 6 DPI Stage Bars -->
+  <g transform="translate(684, 78)">
+    <!-- Baseline -->
+    <line x1="0" y1="80" x2="460" y2="80" stroke="#252831" stroke-width="1"/>
+    <!-- Stage bars -->
+    <g>
+      <rect x="16" y="54" width="42" height="26" rx="4" fill="#20232b" stroke="#2e3340"/>
+      <rect x="16" y="54" width="42" height="3.5" rx="1.5" fill="#ef4444"/>
+      <text x="37" y="96" text-anchor="middle" class="mono dim">800</text>
+
+      <rect x="78" y="42" width="42" height="38" rx="4" fill="#20232b" stroke="#2e3340"/>
+      <rect x="78" y="42" width="42" height="3.5" rx="1.5" fill="#22c55e"/>
+      <text x="99" y="96" text-anchor="middle" class="mono dim">1600</text>
+
+      <rect x="140" y="30" width="42" height="50" rx="4" fill="#20232b" stroke="#2e3340"/>
+      <rect x="140" y="30" width="42" height="3.5" rx="1.5" fill="#3b82f6"/>
+      <text x="161" y="96" text-anchor="middle" class="mono dim">2400</text>
+
+      <rect x="202" y="20" width="42" height="60" rx="4" fill="#20232b" stroke="#2e3340"/>
+      <rect x="202" y="20" width="42" height="3.5" rx="1.5" fill="#eab308"/>
+      <text x="223" y="96" text-anchor="middle" class="mono dim">3200</text>
+
+      <rect x="264" y="12" width="42" height="68" rx="4" fill="#20232b" stroke="#2e3340"/>
+      <rect x="264" y="12" width="42" height="3.5" rx="1.5" fill="#06b6d4"/>
+      <text x="285" y="96" text-anchor="middle" class="mono dim">8000</text>
+
+      <rect x="326" y="4" width="42" height="76" rx="4" fill="#20232b" stroke="#2e3340"/>
+      <rect x="326" y="4" width="42" height="3.5" rx="1.5" fill="#d946ef"/>
+      <text x="347" y="96" text-anchor="middle" class="mono dim">42K</text>
+    </g>
+
+    <!-- Smoothly gliding active indicator under bars 1..4 -->
+    <g id="stageGlide">
+      <rect x="16" y="79" width="42" height="3.5" rx="1.75" fill="#ee6352"/>
+    </g>
+
+    <!-- Preset summary column -->
+    <g transform="translate(384, 8)">
+      <rect x="0" y="0" width="76" height="30" rx="6" fill="#1c1f26" stroke="#2d313d"/>
+      <text x="38" y="19" text-anchor="middle" class="mono dim" style="fill:#e5e7eb">FPS</text>
+      <rect x="0" y="38" width="76" height="30" rx="6" fill="#26191a" stroke="#ee6352" stroke-opacity="0.65"/>
+      <text x="38" y="57" text-anchor="middle" class="mono dim" style="fill:#ff9e92">Desktop</text>
+    </g>
+  </g>
+
+  <!-- Right Bottom Panel: Verified 17-Byte USB HID Flash Write -->
+  <rect x="656" y="216" width="516" height="156" rx="14" fill="#15171c" stroke="#252831" stroke-width="1.25"/>
+  <text x="680" y="248" class="title" style="font-size:18px">Verified Win32 HID Flash</text>
+  <text x="1148" y="248" text-anchor="end" class="mono dim">Pure Rust · hid.dll</text>
+
+  <!-- Host Node -->
+  <rect x="680" y="268" width="176" height="78" rx="10" fill="#1b1e25" stroke="#2c303b"/>
+  <text x="696" y="294" class="val">Scorch Host</text>
+  <text x="696" y="314" class="mono dim">17-byte report</text>
+  <text x="696" y="332" class="mono dim" style="fill:#ee6352">0x55 checksum</text>
+
+  <!-- Dual Wire Bus (TX top, RX read-back bottom) -->
+  <line x1="856" y1="292" x2="1018" y2="292" stroke="#313644" stroke-width="1.6"/>
+  <line x1="856" y1="322" x2="1018" y2="322" stroke="#313644" stroke-width="1.6"/>
+  <text x="937" y="284" text-anchor="middle" class="mono" style="font-size:10px;fill:#8c94a3">DIFF WRITE</text>
+  <text x="937" y="340" text-anchor="middle" class="mono" style="font-size:10px;fill:#4ade80">READ-BACK ECHO</text>
+
+  <!-- Animated TX & RX packets clipped to bus -->
+  <g clip-path="url(#busClip)">
+    <g id="hidTx">
+      <rect x="862" y="286" width="32" height="12" rx="4" fill="#ee6352"/>
+    </g>
+    <g id="hidRx">
+      <rect x="862" y="316" width="32" height="12" rx="4" fill="#4ade80"/>
+    </g>
+  </g>
+
+  <!-- Mouse Flash Node -->
+  <rect x="1018" y="268" width="130" height="78" rx="10" fill="#1b1e25" stroke="#363b48"/>
+  <text x="1083" y="294" text-anchor="middle" class="val">Mouse Flash</text>
+  <text x="1083" y="312" text-anchor="middle" class="mono dim">2.4G / USB</text>
+  <g id="verifyPulse">
+    <rect x="1040" y="320" width="86" height="18" rx="5" fill="#14291e" stroke="#22c55e" stroke-opacity="0.7"/>
+    <text x="1083" y="332.5" text-anchor="middle" class="mono" style="font-size:10.5px;fill:#4ade80">VERIFIED</text>
   </g>
 </svg>
