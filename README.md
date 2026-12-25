@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/scorch-mark.svg" width="112" height="112" alt="Scorch — Pure-Rust settings app for the VortexSeries IGNIX F7 Extreme" />
+  <img src="docs/images/scorch-logo.png" width="112" height="112" alt="Scorch — Pure-Rust settings app for the VortexSeries IGNIX F7 Extreme" />
 </p>
 
 <h1 align="center">Scorch — Native Rust Settings App for the IGNIX F7 Extreme</h1>
