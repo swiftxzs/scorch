@@ -27,7 +27,9 @@
   <a href="#documentation">Docs</a>
 </p>
 
-![Schematic illustrations of PAW3950 DPI stages and 8000 Hz polling, ±30 degree sensor angle tuning with 5 button mappings, and verified 17-byte USB HID flash writes](docs/images/scorch-showcase.svg)
+<p align="center">
+  <img src="docs/images/scorch-demo.gif" alt="Live animated walkthrough of Scorch — Overview, PAW3950 DPI & Sensor stages, 5-button hardware map, ±30° sensor angle tuning, 3-column Macro Editor, and Settings" />
+</p>
 
 **Scorch** communicates directly with the **VortexSeries IGNIX Xtreme F7 Extreme** over USB HID (`2.4 GHz` receiver or USB cable) using native Win32 APIs (`hid.dll`, `setupapi.dll`, `kernel32.dll`) with **zero C dependencies, no background service, and no telemetry**. Only changed settings are written to flash, and every write is read back and compared before updating the UI.
 
@@ -164,6 +166,7 @@ installer/        WiX installer definition and build script
 | I want to… | Open |
 | --- | --- |
 | Download the latest Windows `.msi` or portable `.exe` | [GitHub Releases](https://github.com/swiftxzs/scorch/releases/latest) |
+| Read the product brief &amp; design system tokens | [PRODUCT.md](PRODUCT.md) · [DESIGN.md](DESIGN.md) |
 | Inspect the HID packet codec & flash map | [`src/mouse.rs`](src/mouse.rs) · [`src/hid_real.rs`](src/hid_real.rs) |
 | Report a bug or contribute | [Issues](https://github.com/swiftxzs/scorch/issues/new/choose) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 | View CI builds & tests | [GitHub Actions](https://github.com/swiftxzs/scorch/actions) |

@@ -33,8 +33,8 @@ pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xed);
 pub const MID: Color32 = Color32::from_rgb(0xb4, 0xba, 0xc4);
 /// Secondary labels — >= 6.3:1 on CARD.
 pub const MUTED: Color32 = Color32::from_rgb(0x98, 0xa0, 0xad);
-/// Supporting metadata — >= 4.7:1 on CARD (WCAG AA).
-pub const FAINT: Color32 = Color32::from_rgb(0x80, 0x88, 0x96);
+/// Supporting metadata — >= 5.1:1 on CARD (WCAG AA).
+pub const FAINT: Color32 = Color32::from_rgb(0x88, 0x90, 0x9e);
 
 /// Warm ember accent matching the Scorch brand and red F7 Xtreme hardware.
 pub const ACCENT: Color32 = Color32::from_rgb(0xee, 0x63, 0x52);
@@ -446,8 +446,8 @@ pub fn nav_item(
         painter.rect(
             rect,
             CornerRadius::same(R_CONTROL),
-            CARD,
-            Stroke::new(1.0, BORDER_SOFT),
+            ACCENT_SOFT,
+            Stroke::new(1.0, ACCENT.gamma_multiply(0.45)),
             egui::StrokeKind::Inside,
         );
     } else if hover > 0.0 {
